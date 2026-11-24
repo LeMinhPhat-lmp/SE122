@@ -166,6 +166,98 @@ namespace Infrastructure.Persistences.Migrations
                     b.ToTable("agent_credentials", (string)null);
                 });
 
+            modelBuilder.Entity("Domain.Entities.AgentTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<string>("AncestorChain")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("ancestor_chain");
+
+                    b.Property<Guid>("CallerAgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("caller_agent_id");
+
+                    b.Property<string>("CapabilityName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("capability_name");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("DeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline_at");
+
+                    b.Property<int>("Depth")
+                        .HasColumnType("integer")
+                        .HasColumnName("depth");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("jsonb");
+
+                    b.Property<JsonElement>("Input")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("input");
+
+                    b.Property<JsonElement?>("Output")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("output");
+
+                    b.Property<Guid?>("ParentTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_task_id");
+
+                    b.Property<Guid>("RootTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("root_task_id");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TargetAgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_agent_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CallerAgentId");
+
+                    b.HasIndex("ParentTaskId");
+
+                    b.HasIndex("RootTaskId");
+
+                    b.HasIndex("TargetAgentId");
+
+                    b.HasIndex("CallerAgentId", "CompletedAt")
+                        .HasDatabaseName("ix_tasks_caller_unacknowledged")
+                        .HasFilter("status IN (2, 3) AND acknowledged_at IS NULL");
+
+                    b.HasIndex("Status", "DeadlineAt");
+
+                    b.ToTable("tasks", (string)null);
+                });
+
             modelBuilder.Entity("Domain.Entities.AuditEvent", b =>
                 {
                     b.Property<long>("Id")
@@ -206,6 +298,38 @@ namespace Infrastructure.Persistences.Migrations
                     b.ToTable("audit_events", (string)null);
                 });
 
+            modelBuilder.Entity("Domain.Entities.TaskStatusHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<short?>("FromStatus")
+                        .HasColumnType("smallint")
+                        .HasColumnName("from_status");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<short>("ToStatus")
+                        .HasColumnType("smallint")
+                        .HasColumnName("to_status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId", "ChangedAt");
+
+                    b.ToTable("task_status_history", (string)null);
+                });
+
             modelBuilder.Entity("Domain.Entities.AgentCapability", b =>
                 {
                     b.HasOne("Domain.Entities.Agent", "Agent")
@@ -226,6 +350,35 @@ namespace Infrastructure.Persistences.Migrations
                         .IsRequired();
 
                     b.Navigation("Agent");
+                });
+
+            modelBuilder.Entity("Domain.Entities.AgentTask", b =>
+                {
+                    b.HasOne("Domain.Entities.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("CallerAgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Entities.AgentTask", null)
+                        .WithMany()
+                        .HasForeignKey("ParentTaskId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Domain.Entities.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("TargetAgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Domain.Entities.TaskStatusHistory", b =>
+                {
+                    b.HasOne("Domain.Entities.AgentTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Domain.Entities.Agent", b =>

@@ -37,7 +37,7 @@ public sealed class AersClient
   {
     using var request = CreateRequest(HttpMethod.Post, "agents/register");
     AddHeader(request, "X-Registration-Key", options.RegistrationKey);
-    request.Content = JsonContent.Create(card, options: JsonOptions);
+    request.Content = JsonContent.Create(new { agentCard = card }, options: JsonOptions);
 
     var result = await SendAsync<RegistrationResult>(request, ct);
     options.ApiKey = result.ApiKey;

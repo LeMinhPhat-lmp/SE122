@@ -1,8 +1,8 @@
 using System.Text.Json;
-using AERS.DummyAgent.Core.Behaviors;
-using AERS.DummyAgent.Core.Scenarios;
 using AERS.AgentClient;
 using AERS.DummyAgent;
+using AERS.DummyAgent.Core.Behaviors;
+using AERS.DummyAgent.Core.Scenarios;
 using Microsoft.Extensions.Configuration;
 using DummyAgentInstance = AERS.DummyAgent.Core.DummyAgent;
 
