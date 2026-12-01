@@ -12,4 +12,7 @@ public interface IHubTransport : IAsyncDisposable
   Task StartAsync(CancellationToken cancellationToken = default);
   Task StopAsync(CancellationToken cancellationToken = default);
   Task<JsonElement> SendAsync(JsonElement envelope, CancellationToken cancellationToken = default);
+
+  /// <summary>Invokes an arbitrary hub method (used for the diagnostic <c>Whoami</c>, contract A88).</summary>
+  Task<T> InvokeAsync<T>(string method, object?[] args, CancellationToken cancellationToken = default);
 }

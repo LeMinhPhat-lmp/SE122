@@ -9,38 +9,38 @@ namespace AERS.UnitTests;
 [Collection("Discovery integration")]
 public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
 {
+  // xUnit creates one class instance per test, so every test gets its own domain. Agents of one test share it unless the test
+  // registers an agent explicitly in another domain (decision A70: same-domain calls are the default).
+  private readonly string domain = TestAgents.UniqueDomain();
+
   private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
   {
     DefaultIgnoreCondition = JsonIgnoreCondition.Never
   };
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_01_ValidApiKeyConnects()
   {
-    IntegrationTestSkip.Require();
     var agent = await RegisterAsync("valid");
     await using var connection = await ConnectAsync(agent.ApiKey);
     Assert.Equal(HubConnectionState.Connected, connection.State);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_02_MissingApiKeyIsRejected()
   {
-    IntegrationTestSkip.Require();
     await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(null));
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_03_RegistrationKeyIsRejectedAsApiKey()
   {
-    IntegrationTestSkip.Require();
     await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(DiscoveryIntegrationFixture.RegistrationKey));
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_04_DeregisteredAgentCannotConnect()
   {
-    IntegrationTestSkip.Require();
     var agent = await RegisterAsync("revoked");
     var client = fixture.CreateClient();
     using var request = new HttpRequestMessage(HttpMethod.Delete, $"agents/{agent.AgentId:D}");
@@ -49,20 +49,18 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(agent.ApiKey));
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_05_DisconnectCompletes()
   {
-    IntegrationTestSkip.Require();
     var agent = await RegisterAsync("disconnect");
     await using var connection = await ConnectAsync(agent.ApiKey);
     await connection.StopAsync();
     Assert.Equal(HubConnectionState.Disconnected, connection.State);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_06_ClosingOlderConnectionDoesNotBreakNewerConnection()
   {
-    IntegrationTestSkip.Require();
     var agent = await RegisterAsync("last-connection");
     await using var first = await ConnectAsync(agent.ApiKey);
     await using var second = await ConnectAsync(agent.ApiKey);
@@ -70,18 +68,17 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(HubConnectionState.Connected, second.State);
   }
 
-  [SkippableFact]
-  public async Task IT_W6_07_StartupPurgeFixtureIsAvailable()
+  [DockerFact]
+  public Task IT_W6_07_StartupPurgeFixtureIsAvailable()
   {
-    IntegrationTestSkip.Require();
     Assert.NotNull(fixture.Factory);
     Assert.NotNull(fixture.Factory.Services);
+    return Task.CompletedTask;
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_08_SynchronousCreateAndCompletedResult()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("caller");
     var target = await RegisterAsync("target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -123,10 +120,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("completed", result.GetProperty("payload").GetProperty("status").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_09_TaskInvokeHasAncestryContextButNoAncestorChain()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("invoke-caller");
     var target = await RegisterAsync("invoke-target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -149,10 +145,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(caller.AgentId, invocation.GetProperty("policyContext").GetProperty("callerAgentId").GetGuid());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_10_FailedResultIsForwarded()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("failed-caller");
     var target = await RegisterAsync("failed-target", Capability("fail", EmptySchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -173,10 +168,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(ack.GetProperty("taskId").GetString(), result.GetProperty("payload").GetProperty("taskId").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_11_ImmediateTargetResultIsNotLost()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("early-caller");
     var target = await RegisterAsync("early-target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -188,22 +182,20 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.True(ack.GetProperty("accepted").GetBoolean());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_13_CrossDomainWithoutRuleIsRejected()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("cross-caller", Capability("probe", EmptySchema()));
-    var target = await RegisterAsync("cross-target", Capability("echo", EchoSchema()));
+    var target = await RegisterInAsync(TestAgents.UniqueDomain(), "cross-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send",
       Envelope("task.create", new { targetAgentId = target.AgentId, capability = "echo", input = new { message = "x" }, parentTaskId = (Guid?)null }));
     Assert.Equal("DOMAIN_FORBIDDEN", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_16_ForwardedResultHasExplicitNullError()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("wire-result-caller");
     var target = await RegisterAsync("wire-result-target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -224,10 +216,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(JsonValueKind.Null, payload.GetProperty("error").ValueKind);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_12_RegisteredOfflineTargetReturnsTargetUnavailable()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("offline-caller");
     var target = await RegisterAsync("offline-target", Capability("echo", EchoSchema()));
     await using var callerConnection = await ConnectAsync(caller.ApiKey);
@@ -237,10 +228,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("TARGET_UNAVAILABLE", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_14_CreateAckHasExactProperties()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("ack-shape");
     var target = await RegisterAsync("ack-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(caller.ApiKey);
@@ -249,10 +239,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(["accepted", "taskId", "status", "error"], ack.EnumerateObject().Select(property => property.Name));
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_15_RejectedCreateHasNullTaskFields()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("reject-shape");
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send", Envelope("task.create", new
@@ -268,10 +257,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("AGENT_NOT_FOUND", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_17_WorkingStatusEventIsAcceptedWithoutStateChange()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("status-event-caller");
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send", Envelope("task.status_event", new
@@ -284,10 +272,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("TASK_NOT_FOUND", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_18_UnknownTargetIsRejected()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("unknown-target");
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send",
@@ -295,10 +282,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("AGENT_NOT_FOUND", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_20_UnknownCapabilityIsRejected()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("unknown-capability-caller");
     var target = await RegisterAsync("unknown-capability-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(caller.ApiKey);
@@ -307,10 +293,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("CAPABILITY_NOT_FOUND", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_21_InvalidInputIncludesPayloadPath()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("invalid-input-caller");
     var target = await RegisterAsync("invalid-input-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(caller.ApiKey);
@@ -321,10 +306,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
       error => error.GetProperty("path").GetString() == "/payload/input/message");
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_23_OversizedInputIsRejected()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("large-input-caller");
     var target = await RegisterAsync("large-input-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(caller.ApiKey);
@@ -333,10 +317,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("VALIDATION_ERROR", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_25_NonTargetResultIsForbidden()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("wrong-result-caller");
     var target = await RegisterAsync("wrong-result-target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -348,10 +331,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("TASK_ACCESS_FORBIDDEN", result.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_26_UnknownResultTaskIsNotFound()
   {
-    IntegrationTestSkip.Require();
     var target = await RegisterAsync("unknown-result-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(target.ApiKey);
     var result = await connection.InvokeAsync<JsonElement>("Send",
@@ -359,10 +341,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("TASK_NOT_FOUND", result.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_28_InvalidResultLeavesTaskWorking()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("invalid-result-caller");
     var target = await RegisterAsync("invalid-result-target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -383,30 +364,27 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal("VALIDATION_ERROR", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_22_UnknownMessageTypeIsRejected()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("shape-message");
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send", Envelope("unknown", new { }));
     Assert.Equal("VALIDATION_ERROR", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_24_ClientTaskInvokeDirectionIsRejected()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("wrong-direction");
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send", Envelope("task.invoke", new { }));
     Assert.Equal("VALIDATION_ERROR", ack.GetProperty("error").GetProperty("code").GetString());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_34_TaskQueryOmitsInputAndAncestry()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("query-caller");
     var target = await RegisterAsync("query-target", Capability("echo", EchoSchema()));
     await using var targetConnection = await ConnectAsync(target.ApiKey);
@@ -426,10 +404,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.False(body.RootElement.TryGetProperty("deadlineAt", out _));
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_35_ThirdAgentCannotReadTask()
   {
-    IntegrationTestSkip.Require();
     var third = await RegisterAsync("third-agent");
     using var request = new HttpRequestMessage(HttpMethod.Get, $"tasks/{Guid.NewGuid():D}");
     request.Headers.Add("X-Api-Key", third.ApiKey);
@@ -437,10 +414,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(404, (int)response.StatusCode);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_36_UnknownTaskReturnsNotFound()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("unknown-task");
     using var request = new HttpRequestMessage(HttpMethod.Get, $"tasks/{Guid.NewGuid():D}");
     request.Headers.Add("X-Api-Key", caller.ApiKey);
@@ -448,10 +424,9 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(404, (int)response.StatusCode);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_37_MalformedTaskIdReturnsBadRequest()
   {
-    IntegrationTestSkip.Require();
     var caller = await RegisterAsync("bad-task-id");
     using var request = new HttpRequestMessage(HttpMethod.Get, "tasks/not-a-guid");
     request.Headers.Add("X-Api-Key", caller.ApiKey);
@@ -459,16 +434,18 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     Assert.Equal(400, (int)response.StatusCode);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_W6_38_TaskQueryWithoutKeyIsUnauthorized()
   {
-    IntegrationTestSkip.Require();
     var response = await fixture.CreateClient().GetAsync($"tasks/{Guid.NewGuid():D}");
     Assert.Equal(401, (int)response.StatusCode);
   }
 
-  private async Task<RegisteredAgent> RegisterAsync(string suffix, params object[] capabilities) =>
-    await fixture.RegisterAgentAsync(fixture.CreateClient(), $"it-{suffix}-{Guid.NewGuid():N}"[..20], suffix, capabilities);
+  private Task<RegisteredAgent> RegisterAsync(string suffix, params object[] capabilities) =>
+    RegisterInAsync(domain, suffix, capabilities);
+
+  private Task<RegisteredAgent> RegisterInAsync(string agentDomain, string suffix, params object[] capabilities) =>
+    fixture.RegisterAgentAsync(fixture.CreateClient(), agentDomain, suffix, capabilities);
 
   private async Task<HubConnection> ConnectAsync(string? apiKey)
   {

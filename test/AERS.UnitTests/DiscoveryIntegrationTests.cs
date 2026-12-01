@@ -6,10 +6,9 @@ namespace AERS.UnitTests;
 [Collection("Discovery integration")]
 public sealed class DiscoveryIntegrationTests(DiscoveryIntegrationFixture fixture)
 {
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_01_DefaultDomainScope_IncludesCallerOnly()
   {
-    IntegrationTestSkip.Require();
     var client = fixture.CreateClient();
     var caller = await fixture.RegisterAgentAsync(client, UniqueDomain(), "Caller", Capability("analyze_cv"));
     await fixture.RegisterAgentAsync(client, UniqueDomain(), "Other", Capability("analyze_cv"));
@@ -24,10 +23,9 @@ public sealed class DiscoveryIntegrationTests(DiscoveryIntegrationFixture fixtur
       agent => agent.GetProperty("agentId").GetGuid() == caller.AgentId);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_09_NoMatches_ReturnsExplicitNullCursor()
   {
-    IntegrationTestSkip.Require();
     var client = fixture.CreateClient();
     var caller = await fixture.RegisterAgentAsync(client, UniqueDomain(), "Caller", Capability("other"));
     using var request = new HttpRequestMessage(HttpMethod.Get, "agents?capability=missing");
@@ -41,10 +39,9 @@ public sealed class DiscoveryIntegrationTests(DiscoveryIntegrationFixture fixtur
     Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("nextCursor").ValueKind);
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_15_Pagination_ThreePages_NoDuplicates()
   {
-    IntegrationTestSkip.Require();
     var client = fixture.CreateClient();
     var domain = UniqueDomain();
     var caller = await fixture.RegisterAgentAsync(client, domain, "Caller", Capability("page"));
@@ -69,10 +66,9 @@ public sealed class DiscoveryIntegrationTests(DiscoveryIntegrationFixture fixtur
     Assert.Equal(ids.Count, ids.Distinct().Count());
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_22_InvalidLimit_ReturnsValidationPath()
   {
-    IntegrationTestSkip.Require();
     var client = fixture.CreateClient();
     var caller = await fixture.RegisterAgentAsync(client, UniqueDomain(), "Caller", Capability("test"));
     using var request = new HttpRequestMessage(HttpMethod.Get, "agents?limit=0");
@@ -85,10 +81,9 @@ public sealed class DiscoveryIntegrationTests(DiscoveryIntegrationFixture fixtur
       error => error.GetProperty("path").GetString() == "/limit");
   }
 
-  [SkippableFact]
+  [DockerFact]
   public async Task IT_31_Capabilities_ReturnRawSchemas()
   {
-    IntegrationTestSkip.Require();
     var client = fixture.CreateClient();
     var caller = await fixture.RegisterAgentAsync(client, UniqueDomain(), "Caller",
       new { name = "analyze_cv", description = "Analyze", inputSchema = new { type = "object" }, outputSchema = new { type = "number" } });

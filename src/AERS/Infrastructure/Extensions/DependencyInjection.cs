@@ -50,7 +50,6 @@ public static class DependencyInjection
     services.AddScoped<IRateLimiter, RedisRateLimiter>();
     services.AddScoped<ITaskRuntimeStateStore, RedisTaskRuntimeStateStore>();
     services.AddScoped<IDisconnectTracker, RedisDisconnectTracker>();
-    services.AddScoped<IRateLimiter, RedisRateLimiter>();
     services.AddSingleton<IConnectionTerminator, RedisConnectionTerminator>();
     services.AddSingleton<IRevocationSubscriber, RedisRevocationSubscriber>();
     services.AddScoped<IDependencyHealthChecker, DependencyHealthChecker>();

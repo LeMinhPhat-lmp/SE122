@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Ho Chi Minh City",
+    "aliases": [
+      "HCMC",
+      "Saigon",
+      "Sai Gon",
+      "HCM"
+    ]
+  },
+  {
+    "name": "Hanoi",
+    "aliases": [
+      "HN",
+      "Ha Noi"
+    ]
+  },
+  {
+    "name": "Da Nang",
+    "aliases": [
+      "Danang"
+    ]
+  },
+  {
+    "name": "Singapore",
+    "aliases": [
+      "SG"
+    ]
+  },
+  {
+    "name": "Bangkok",
+    "aliases": [
+      "BKK"
+    ]
+  },
+  {
+    "name": "Kuala Lumpur",
+    "aliases": [
+      "KL"
+    ]
+  }
+]

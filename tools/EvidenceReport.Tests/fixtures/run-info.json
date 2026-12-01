@@ -1,0 +1,6 @@
+{
+  "runId": "20260101-000000", "dateUtc": "2026-01-01T00:00:00Z", "gitCommit": "abc123", "gitDirty": false,
+  "os": "Linux test", "dotnetVersion": "10.0.100", "containerEngine": "none", "containerEngineVersion": "",
+  "serverBaseUrl": "http://localhost:5161", "server": "stopped", "serverSettings": "unknown",
+  "env": {}, "commands": ["dotnet build SE122.slnx"]
+}

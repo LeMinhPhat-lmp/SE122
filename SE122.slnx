@@ -7,11 +7,17 @@
   </Folder>
   <Folder Name="/src/AERS/">
     <Project Path="src/AERS.AgentClient/AERS.AgentClient.csproj" />
+    <Project Path="src/AERS.AgentConsole/AERS.AgentConsole.csproj" />
     <Project Path="src/AERS.DummyAgent.Core/AERS.DummyAgent.Core.csproj" />
     <Project Path="src/AERS.DummyAgent/AERS.DummyAgent.csproj" />
+    <Project Path="src/AERS.ReferenceAgents/AERS.ReferenceAgents.csproj" />
     <Project Path="src/AERS/API/API.csproj" />
     <Project Path="src/AERS/Application/Application.csproj" />
     <Project Path="src/AERS/Domain/Domain.csproj" />
     <Project Path="src/AERS/Infrastructure/Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/EvidenceReport.Tests/EvidenceReport.Tests.csproj" />
+    <Project Path="tools/EvidenceReport/EvidenceReport.csproj" />
   </Folder>
 </Solution>

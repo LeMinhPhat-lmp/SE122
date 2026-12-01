@@ -1,51 +1,57 @@
-using System.Net.Http.Json;
-using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Infrastructure.Persistences;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Testcontainers.PostgreSql;
 using Testcontainers.Redis;
 using Xunit;
 
 namespace AERS.UnitTests;
 
+/// <summary>
+/// Shared Docker-backed fixture (one PostgreSQL 16 and one Redis 7 container per test run) used by every integration test
+/// class through the "Discovery integration" collection. Containers start only when AERS_RUN_INTEGRATION_TESTS=1 (decision A71).
+/// Tests are isolated by unique domains and agents; nothing is truncated between tests.
+/// </summary>
 public sealed class DiscoveryIntegrationFixture : IAsyncLifetime
 {
-  public const string RegistrationKey = "integration-registration-key";
+  public const string RegistrationKey = AersTestFactory.RegistrationKey;
+
   private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16")
     .WithDatabase("aers")
     .WithUsername("aers")
     .WithPassword("aers")
     .Build();
+
   private readonly RedisContainer redis = new RedisBuilder("redis:7")
     .Build();
 
-  public WebApplicationFactory<Program> Factory { get; private set; } = null!;
+  private readonly List<AersTestFactory> variants = [];
+  private int variantCounter;
+
+  /// <summary>The default host (instance id "it-main"), configured with the test defaults of contract section 1.10.</summary>
+  public AersTestFactory Factory { get; private set; } = null!;
+
+  public string PostgresConnectionString => postgres.GetConnectionString();
+
+  public string RedisConnectionString => redis.GetConnectionString();
 
   public async Task InitializeAsync()
   {
-    if (IntegrationTestSkip.Reason is not null)
+    if (!IntegrationSwitch.Enabled)
       return;
 
     await postgres.StartAsync();
     await redis.StartAsync();
-    Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-    {
-      builder.UseEnvironment("Development");
-      builder.UseSetting("Database:ConnectionString", postgres.GetConnectionString());
-      builder.UseSetting("Aers:Redis:ConnectionString", redis.GetConnectionString());
-      builder.UseSetting("Aers:Auth:RegistrationKeys:0", RegistrationKey);
-      builder.UseSetting("Aers:Policy:DomainPolicy:Mode", "DenyByDefault");
-      builder.UseSetting("Aers:Policy:RateLimit:MaxTasksPerWindow", "10");
-    });
-    using var scope = Factory.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AersDbContext>().Database.EnsureCreatedAsync();
+    Factory = new AersTestFactory(PostgresConnectionString, RedisConnectionString, "it-main");
+
+    // Touching Services starts the host, which applies the migrations (Development, decision A9).
+    _ = Factory.Services;
   }
 
   public async Task DisposeAsync()
   {
+    foreach (var variant in variants)
+      variant.Dispose();
+
     Factory?.Dispose();
     await redis.DisposeAsync();
     await postgres.DisposeAsync();
@@ -53,56 +59,28 @@ public sealed class DiscoveryIntegrationFixture : IAsyncLifetime
 
   public HttpClient CreateClient() => Factory.CreateClient();
 
-  public async Task<RegisteredAgent> RegisterAgentAsync(
-    HttpClient client,
-    string domain,
-    string name,
-    params object[] capabilities)
+  /// <summary>
+  /// A second host with its own instance id over the same PostgreSQL and Redis. <paramref name="overrides"/> replace the
+  /// defaults; <paramref name="configureServices"/> replaces services (for example a failing Redis store).
+  /// The fixture disposes every variant, and a test may dispose its own earlier.
+  /// </summary>
+  public AersTestFactory CreateVariant(
+    IReadOnlyDictionary<string, string?>? overrides = null,
+    Action<IServiceCollection>? configureServices = null,
+    Action<ILoggingBuilder>? configureLogging = null)
   {
-    using var request = new HttpRequestMessage(HttpMethod.Post, "agents/register")
-    {
-      Content = JsonContent.Create(new
-      {
-        agentCard = new
-        {
-          name,
-          domain,
-          description = "Integration test agent.",
-          ownerRef = (string?)null,
-          capabilities
-        }
-      })
-    };
-    request.Headers.Add("X-Registration-Key", RegistrationKey);
-    var response = await client.SendAsync(request);
-    if (!response.IsSuccessStatusCode)
-      throw new InvalidOperationException(
-        $"Registration failed with {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
-    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-    return new RegisteredAgent(
-      document.RootElement.GetProperty("agentId").GetGuid(),
-      document.RootElement.GetProperty("apiKey").GetString()!);
+    var id = $"it-variant-{Interlocked.Increment(ref variantCounter)}";
+    var variant = new AersTestFactory(PostgresConnectionString, RedisConnectionString, id, overrides, configureServices, configureLogging);
+    lock (variants)
+      variants.Add(variant);
+    return variant;
   }
-}
 
-public sealed record RegisteredAgent(Guid AgentId, string ApiKey);
+  public Task<RegisteredAgent> RegisterAgentAsync(HttpClient client, string domain, string name, params object[] capabilities) =>
+    TestAgents.RegisterWithAsync(client, name, domain, capabilities);
+}
 
 [CollectionDefinition("Discovery integration")]
 public sealed class DiscoveryIntegrationCollection : ICollectionFixture<DiscoveryIntegrationFixture>
 {
-}
-
-internal static class IntegrationTestSkip
-{
-  public static string? Reason =>
-    string.Equals(Environment.GetEnvironmentVariable("AERS_RUN_INTEGRATION_TESTS"), "1",
-      StringComparison.Ordinal)
-      ? null
-      : "Set AERS_RUN_INTEGRATION_TESTS=1 to run PostgreSQL/Redis integration tests.";
-
-  public static void Require()
-  {
-    if (Reason is not null)
-      Xunit.Skip.If(true, Reason);
-  }
 }

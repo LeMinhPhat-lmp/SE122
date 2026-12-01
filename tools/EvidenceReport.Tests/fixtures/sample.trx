@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="00000000-0000-0000-0000-000000000001" name="fixture" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Results>
+    <UnitTestResult testName="A.Passes" outcome="Passed" />
+    <UnitTestResult testName="A.AlsoPasses" outcome="Passed" />
+    <UnitTestResult testName="B.Breaks" outcome="Failed">
+      <Output><ErrorInfo><Message>Assert.Equal() Failure</Message></ErrorInfo></Output>
+    </UnitTestResult>
+    <UnitTestResult testName="C.SkippedBySwitch" outcome="NotExecuted">
+      <Output><ErrorInfo><Message>Set AERS_RUN_INTEGRATION_TESTS=1 to run Docker-backed tests.</Message></ErrorInfo></Output>
+    </UnitTestResult>
+    <UnitTestResult testName="C.SkippedOther" outcome="NotExecuted">
+      <Output><ErrorInfo><Message>Requires the B-05 SignalR flow harness.</Message></ErrorInfo></Output>
+    </UnitTestResult>
+  </Results>
+</TestRun>
