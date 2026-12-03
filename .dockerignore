@@ -1,0 +1,22 @@
+# Keeps the build context small and free of local state (contract A86). The Dockerfile copies only src/AERS.
+**/bin/
+**/obj/
+**/.vs/
+**/.idea/
+.git/
+.gitignore
+.github/
+.env
+.env.*
+!.env.example
+**/.aers-agents/
+note/
+docs/
+.ai/
+test/
+tools/
+agents/
+scripts/
+deploy/
+**/*.user
+**/TestResults/
