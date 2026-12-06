@@ -123,13 +123,13 @@ public static class ReportWriter
     if (skipped is not null)
       return Header(title, info, skipped, null);
 
-    var trxFile = Directory.Exists(Path.Combine(raw, $"trx-level-{level}"))
-      ? Directory.GetFiles(Path.Combine(raw, $"trx-level-{level}"), "*.trx").FirstOrDefault()
-      : null;
-    if (trxFile is null)
+    var trxFiles = Directory.Exists(Path.Combine(raw, $"trx-level-{level}"))
+      ? Directory.GetFiles(Path.Combine(raw, $"trx-level-{level}"), "*.trx").OrderBy(f => f, StringComparer.Ordinal).ToArray()
+      : [];
+    if (trxFiles.Length == 0)
       return Header(title, info, new LevelOutcome("FAIL", "no trx file was produced"), logName);
 
-    var trx = TrxParser.Parse(File.ReadAllText(trxFile));
+    var trx = MergeTrx(trxFiles.Select(file => TrxParser.Parse(File.ReadAllText(file))).ToList());
     var builder = new StringBuilder(Header(title, info, evaluate(exit, trx), logName));
     builder.AppendLine("| Total | Passed | Failed | Skipped |").AppendLine("|---|---|---|---|");
     builder.AppendLine($"| {trx.Total} | {trx.Passed} | {trx.Failed} | {trx.Skipped} |").AppendLine();
@@ -189,17 +189,43 @@ public static class ReportWriter
 
   public const int ExpectedDemoRows = 7;
 
-  /// <summary>PASS only with exit code 0, a parsed JSON verdict, at least <see cref="ExpectedDemoRows"/> rows and every row PASS.</summary>
+  /// <summary>PASS only with exit code 0, typed JSON verdict with total=7, allPassed=true, and acts 1,2,3,4,5a,5b,5c all passed; anything else is FAIL.</summary>
   public static LevelOutcome EvaluateDemo(int exitCode, DemoSummary demo)
   {
     if (!demo.Parsed)
-      return new LevelOutcome("FAIL", $"no JSON verdict found in the log (exit code {exitCode})");
-    if (exitCode != 0 || demo.Passed != demo.Rows)
-      return new LevelOutcome("FAIL", $"{demo.Passed} of {demo.Rows} row(s) PASS (exit code {exitCode})");
-    if (demo.Rows < ExpectedDemoRows)
-      return new LevelOutcome("PARTIAL", $"only {demo.Rows} verdict row(s), {ExpectedDemoRows} expected");
+      return new LevelOutcome("FAIL", $"no valid typed demo JSON verdict found in the log (exit code {exitCode})");
+    if (exitCode != 0 || demo.Rows != ExpectedDemoRows || !demo.AllPassed || demo.MissingActIds.Count > 0 || demo.FailedActIds.Count > 0)
+    {
+      var details = new List<string> { $"{demo.Passed} of {demo.Rows} row(s) PASS (expected {ExpectedDemoRows}, exit code {exitCode})" };
+      if (demo.MissingActIds.Count > 0)
+        details.Add($"missing acts: {string.Join(", ", demo.MissingActIds)}");
+      if (demo.FailedActIds.Count > 0)
+        details.Add($"failed acts: {string.Join(", ", demo.FailedActIds)}");
+      return new LevelOutcome("FAIL", string.Join("; ", details));
+    }
 
-    return new LevelOutcome("PASS", $"{demo.Rows} of {demo.Rows} verdict rows PASS");
+    return new LevelOutcome("PASS", $"{demo.Passed} of {ExpectedDemoRows} verdict rows PASS (1, 2, 3, 4, 5a, 5b, 5c)");
+  }
+
+  private static TrxSummary MergeTrx(IReadOnlyList<TrxSummary> summaries)
+  {
+    if (summaries.Count == 1)
+      return summaries[0];
+    var reasons = new Dictionary<string, int>(StringComparer.Ordinal);
+    var failed = new List<string>();
+    int total = 0, passed = 0, failedCount = 0, skipped = 0;
+    foreach (var summary in summaries)
+    {
+      total += summary.Total;
+      passed += summary.Passed;
+      failedCount += summary.Failed;
+      skipped += summary.Skipped;
+      failed.AddRange(summary.FailedTests);
+      foreach (var (reason, count) in summary.SkipReasons)
+        reasons[reason] = reasons.GetValueOrDefault(reason) + count;
+    }
+
+    return new TrxSummary(total, passed, failedCount, skipped, reasons, failed);
   }
 
   private static string Level5(JsonElement info, string raw, string status) =>

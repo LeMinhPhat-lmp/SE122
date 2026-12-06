@@ -35,10 +35,18 @@ cd "$ROOT"
 selected() { [[ ",$LEVELS," == *",$1,"* ]]; }
 COMMANDS=()
 
+sanitize_command() {
+  local text="$1"
+  if [ -n "${AERS_REGISTRATION_KEY:-}" ]; then
+    text="${text//"$AERS_REGISTRATION_KEY"/***}"
+  fi
+  printf '%s' "$text" | sed -E 's/(--registration-key[[:space:]]+)[^[:space:]]+/\1***/g; s/(AERS__RegistrationKey=)[^[:space:]]+/\1***/g'
+}
+
 # run_level <n> <log-name> <command...>: runs the command, redacts its output into the log, stores the exit code.
 run_level() {
   local level="$1" log="$2"; shift 2
-  COMMANDS+=("$*")
+  COMMANDS+=("$(sanitize_command "$*")")
   set +e
   "$@" 2>&1 | redact > "$RAW/$log"
   echo "${PIPESTATUS[0]}" > "$STATUS/level-$level.exit"
@@ -53,12 +61,12 @@ SERVER_STATE="stopped"; server_up "$BASE_URL" && SERVER_STATE="running"
 selected 0 && run_level 0 level-0_build-test.log dotnet build SE122.slnx --nologo
 if selected 1; then
   run_level 1 level-1_unit-test.log env -u AERS_RUN_INTEGRATION_TESTS dotnet test SE122.slnx --nologo \
-    --logger "trx;LogFileName=level-1.trx" --results-directory "$RAW/trx-level-1"
+    --logger "trx" --results-directory "$RAW/trx-level-1"
 fi
 if selected 2; then
   if [ "$CONTAINER_ENGINE" = none ]; then block 2 "no container engine available (Docker is required by Testcontainers)"
   else run_level 2 level-2_integration-test.log env AERS_RUN_INTEGRATION_TESTS=1 dotnet test SE122.slnx --nologo \
-    --logger "trx;LogFileName=level-2.trx" --results-directory "$RAW/trx-level-2"; fi
+    --logger "trx" --results-directory "$RAW/trx-level-2"; fi
 fi
 if selected 3; then
   if [ "$SERVER_STATE" != running ]; then block 3 "server not reachable at $BASE_URL"
@@ -96,7 +104,13 @@ if selected 7; then
   if [ "$SERVER_STATE" != running ]; then block 7 "server not reachable at $BASE_URL. Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
   elif [ -z "${AERS_REGISTRATION_KEY:-}" ]; then block 7 "AERS_REGISTRATION_KEY is not set. Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
   elif [ ! -d "$ROOT/src/AERS.AgentConsole/Demo" ]; then block 7 "the demo command is not present in src/AERS.AgentConsole (task T-06). Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
-  else run_level 7 level-7-recursive-demo.log dotnet run --project "$ROOT/src/AERS.AgentConsole" -c Release -- demo recursive --json --base-url "$BASE_URL" --registration-key "$AERS_REGISTRATION_KEY"; fi
+  else
+    COMMANDS+=("$(sanitize_command "AERS__RegistrationKey=*** dotnet run --project $ROOT/src/AERS.AgentConsole -c Release -- demo recursive --json --base-url $BASE_URL")")
+    set +e
+    AERS__RegistrationKey="$AERS_REGISTRATION_KEY" dotnet run --project "$ROOT/src/AERS.AgentConsole" -c Release -- demo recursive --json --base-url "$BASE_URL" 2>&1 | redact > "$RAW/level-7-recursive-demo.log"
+    echo "${PIPESTATUS[0]}" > "$STATUS/level-7.exit"
+    set -e
+  fi
 fi
 
 DIRTY=false; [ -n "$(git status --porcelain 2>/dev/null || true)" ] && DIRTY=true
@@ -120,7 +134,8 @@ DOCS_OK=true
 dotnet run --project "$ROOT/tools/EvidenceReport" -c Release -- --check-docs --repo "$ROOT" 2>&1 | redact > "$RAW/docs-check.log" || true
 grep -q "docs consistent" "$RAW/docs-check.log" || DOCS_OK=false
 
-if grep -rE 'aers_[A-Za-z0-9_-]{20,}' "$RUN_DIR" >/dev/null 2>&1; then echo "ERROR: a credential-like string was found in $RUN_DIR" >&2; exit 1; fi
+if grep -rE 'aers_[A-Za-z0-9_-]{8,}' "$RUN_DIR" >/dev/null 2>&1; then echo "ERROR: a credential-like string was found in $RUN_DIR" >&2; exit 1; fi
+if [ -n "${AERS_REGISTRATION_KEY:-}" ] && grep -rF -- "$AERS_REGISTRATION_KEY" "$RUN_DIR" >/dev/null 2>&1; then echo "ERROR: the registration key was found in $RUN_DIR" >&2; exit 1; fi
 echo "evidence written to $RUN_DIR"
 $DOCS_OK || { echo "ERROR: docs mention test ids that no test defines (see $RAW/docs-check.log)" >&2; exit 1; }
 for file in "$STATUS"/level-*.exit; do [ -e "$file" ] || continue; [ "$(cat "$file")" = 0 ] || exit 1; done

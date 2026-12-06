@@ -19,32 +19,82 @@ public sealed class ExtendedReportTests : IDisposable
     return path;
   }
 
-  [Fact]
-  public void Demo_parser_counts_rows_after_console_output()
-  {
-    var log = "act 1 ...\n{\"verdict\":[{\"act\":\"1\",\"result\":\"PASS\"},{\"act\":\"2\",\"passed\":false}]}";
+  private static string Fixture(string name) =>
+    File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", name));
 
-    var demo = DemoParser.Parse(log);
+  [Fact]
+  public void Demo_parser_parses_typed_seven_pass_sample()
+  {
+    var demo = DemoParser.Parse("prefix console line\n" + Fixture("demo-7-pass.json"));
 
     Assert.True(demo.Parsed);
-    Assert.Equal(2, demo.Rows);
-    Assert.Equal(1, demo.Passed);
+    Assert.Equal(7, demo.Rows);
+    Assert.Equal(7, demo.Passed);
+    Assert.True(demo.AllPassed);
+    Assert.Empty(demo.MissingActIds);
+    Assert.Empty(demo.FailedActIds);
+    Assert.Equal("PASS", ReportWriter.EvaluateDemo(0, demo).Status);
   }
 
   [Fact]
-  public void Demo_is_pass_only_with_seven_passing_rows_and_exit_zero()
+  public void Demo_parser_marks_six_pass_one_fail_sample_as_fail()
   {
-    Assert.Equal("PASS", ReportWriter.EvaluateDemo(0, new DemoSummary(true, 7, 7)).Status);
-    Assert.Equal("PARTIAL", ReportWriter.EvaluateDemo(0, new DemoSummary(true, 5, 5)).Status);
-    Assert.Equal("FAIL", ReportWriter.EvaluateDemo(1, new DemoSummary(true, 7, 6)).Status);
-    Assert.Equal("FAIL", ReportWriter.EvaluateDemo(0, new DemoSummary(false, 0, 0)).Status);
+    var demo = DemoParser.Parse(Fixture("demo-6-pass-1-fail.json"));
+
+    Assert.True(demo.Parsed);
+    Assert.Equal(7, demo.Rows);
+    Assert.Equal(6, demo.Passed);
+    Assert.False(demo.AllPassed);
+    Assert.Empty(demo.MissingActIds);
+    Assert.Equal(["5c"], demo.FailedActIds);
+    Assert.Equal("FAIL", ReportWriter.EvaluateDemo(1, demo).Status);
+    Assert.Equal("FAIL", ReportWriter.EvaluateDemo(0, demo).Status);
+  }
+
+  [Fact]
+  public void Demo_parser_rejects_untyped_json_arrays_and_marks_fail()
+  {
+    var untyped = "{\"verdict\":[{\"act\":\"1\",\"result\":\"PASS\"},{\"act\":\"2\",\"passed\":true}]}";
+
+    var demo = DemoParser.Parse(untyped);
+
+    Assert.False(demo.Parsed);
+    Assert.Equal("FAIL", ReportWriter.EvaluateDemo(0, demo).Status);
+  }
+
+  [Fact]
+  public void Demo_with_missing_act_is_fail_not_partial_or_blocked()
+  {
+    var partial = new DemoSummary(true, 5, 5, false, ["5b", "5c"], []);
+
+    var outcome = ReportWriter.EvaluateDemo(0, partial);
+
+    Assert.Equal("FAIL", outcome.Status);
+    Assert.Contains("5b", outcome.Reason, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void SecretScanner_detects_api_keys_and_registration_keys()
+  {
+    var runDir = Path.Combine(_root, "secret-run");
+    Write("secret-run/00-build-test-result.md", "clean report");
+    Assert.Empty(SecretScanner.ScanDirectory(runDir, "super-secret-reg-key"));
+
+    Write("secret-run/evidence/raw/api.log", "header aers_1234567890abcdef leaked");
+    Write("secret-run/run-info.json", """{"commands":["demo --key super-secret-reg-key"]}""");
+
+    var leaks = SecretScanner.ScanDirectory(runDir, "super-secret-reg-key");
+
+    Assert.Equal(2, leaks.Count);
+    Assert.Contains(leaks, item => item.Contains("api.log", StringComparison.Ordinal));
+    Assert.Contains(leaks, item => item.Contains("run-info.json", StringComparison.Ordinal));
   }
 
   [Fact]
   public void WriteAll_writes_blocked_reports_for_levels_5_to_7_and_never_pass()
   {
     var runDir = Path.Combine(_root, "run");
-    Write("run/run-info.json", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "run-info.json")));
+    Write("run/run-info.json", Fixture("run-info.json"));
     Write("run/evidence/status/level-5.blocked", "no container engine available");
     Write("run/evidence/status/level-6.blocked", "no container engine available");
     Write("run/evidence/status/level-7.blocked", "server not reachable");

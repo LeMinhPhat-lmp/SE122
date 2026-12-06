@@ -30,9 +30,18 @@ public static partial class DocChecks
         if (!match.Success)
           continue;
 
-        var attributes = string.Join(' ', lines.Skip(Math.Max(0, index - 3)).Take(Math.Min(index, 3)));
+        var needsDocker = lines[index].Contains("DockerFact", StringComparison.Ordinal);
+        for (var back = index - 1; back >= 0 && !needsDocker; back--)
+        {
+          var previous = lines[back].Trim();
+          if (previous.Length == 0 || previous.Contains('{') || previous.Contains('}') || previous.EndsWith(';'))
+            break;
+          if (previous.Contains("DockerFact", StringComparison.Ordinal))
+            needsDocker = true;
+        }
+
         var id = match.Groups[1].Value;
-        tests[id] = new TestRef(id, id + match.Groups[2].Value, Path.GetRelativePath(testDir, file).Replace('\\', '/'), attributes.Contains("DockerFact", StringComparison.Ordinal));
+        tests[id] = new TestRef(id, id + match.Groups[2].Value, Path.GetRelativePath(testDir, file).Replace('\\', '/'), needsDocker);
       }
     }
 

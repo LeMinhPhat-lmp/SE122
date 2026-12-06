@@ -44,5 +44,13 @@ if (runDir is null || !File.Exists(Path.Combine(runDir, "run-info.json")))
 }
 
 ReportWriter.WriteAll(runDir);
+var leaks = SecretScanner.ScanDirectory(runDir, Environment.GetEnvironmentVariable("AERS_REGISTRATION_KEY"));
+if (leaks.Count > 0)
+{
+  foreach (var leak in leaks)
+    Console.Error.WriteLine($"SECRET LEAK DETECTED: {leak}");
+  return 1;
+}
+
 Console.WriteLine($"reports written to {runDir}");
 return 0;
