@@ -46,6 +46,7 @@ public static class DependencyInjection
       return ConnectionMultiplexer.Connect(configuration);
     });
     services.AddScoped<IAgentPresenceStore, RedisAgentPresenceStore>();
+    services.AddSingleton<IInstanceLiveness, RedisInstanceLiveness>();
     services.AddScoped<IConnectionRegistry, RedisConnectionRegistry>();
     services.AddScoped<IRateLimiter, RedisRateLimiter>();
     services.AddScoped<ITaskRuntimeStateStore, RedisTaskRuntimeStateStore>();
