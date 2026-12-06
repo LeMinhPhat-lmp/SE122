@@ -402,6 +402,7 @@ scripts/evidence/run-all.sh --levels 0,1,2,5,6
 * **R-10**: Merged T-01…T-12 sections into `docs/week-10-implementation.md`, removed stale snapshot references, changed DoD #14 to `[~]`, added reverse matrix check to `--check-docs`, regenerated `docs/week-10-test-matrix.md` (181 ids) with hand-written intent rows for `IT_W10_01…12` and `IT_W11_01…08`, removed nonexistent `ADR-W8-05` citation, and recorded decision `D12-09` in `05-decision-log-v3.md`, `sync-report-week-12.md`, Spec 3.1, and diagram D15.
 * **R-11**: Added solution-root `.dockerignore`, removed legacy root `Dockerfile`, `docker-compose.dev.yml`, and stale `TestResults/unit.trx`, kept `src/AERS/docker-compose.dev.yml` + `deploy/` (documented in `deploy/README.md`), and ignored `note/*/evidence/raw/` and `note/*/evidence/status/` in `.gitignore`.
 * **R-12**: Retargeted `src/AERS.AgentClient` to `net10.0` and bumped `Microsoft.AspNetCore.SignalR.Client` and `Microsoft.Extensions.Logging.Abstractions` to `10.0.15` in `AERS.AgentClient` and `AERS.UnitTests`.
+* **R-13**: Verified all JobHunt fixture facts (`Acme`, `Loopback Industries`, `dotnet` ≥ 5 jobs / ≥ 3 companies, `loopback` only `Loopback Industries`, 12 companies, 40 jobs / ≥ 8 companies / ≥ 5 cities, exact 61 skills) in `JobHuntFixtureTests`.
 
 ## Definition of Done of the Week 10–12 batch
 

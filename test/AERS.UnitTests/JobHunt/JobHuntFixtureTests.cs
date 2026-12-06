@@ -12,7 +12,7 @@ public sealed class JobHuntFixtureTests
   {
     Assert.Equal(40, Fixtures.Jobs.Count);
     Assert.Equal(12, Fixtures.Companies.Count);
-    Assert.InRange(Fixtures.Skills.Count, 55, 70);
+    Assert.Equal(61, Fixtures.Skills.Count);
     Assert.True(Fixtures.Jobs.Select(job => job.Company).Distinct(StringComparer.Ordinal).Count() >= 8);
     Assert.True(Fixtures.Jobs.Select(job => job.Location).Distinct(StringComparer.Ordinal).Count() >= 5);
     Assert.Equal(Fixtures.Jobs.Count, Fixtures.Jobs.Select(job => job.JobId).Distinct(StringComparer.Ordinal).Count());
