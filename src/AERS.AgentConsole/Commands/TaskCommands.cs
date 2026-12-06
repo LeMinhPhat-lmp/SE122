@@ -7,18 +7,27 @@ namespace AERS.AgentConsole.Commands;
 /// <summary><c>aers watch &lt;taskId&gt;</c> and <c>aers inspect &lt;taskId&gt; [--follow]</c>. Both use REST only.</summary>
 internal static class TaskCommands
 {
-  public static async Task<int> WatchAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
+  public static async Task<int> WatchAsync(
+    ConsoleArguments arguments,
+    ConsoleSettings settings,
+    CancellationToken cancellationToken,
+    HttpClient? httpClient = null,
+    ICredentialStore? credentialStore = null,
+    TextWriter? output = null)
   {
+    arguments.RequireOnly("base-url", "url", "registration-key", "api-key", "agent-key", "domain", "timeout", "wait");
     var taskId = ParseTaskId(arguments);
-    using var session = await CliSession.OpenAsync(settings, arguments, cancellationToken);
-    var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(arguments.GetDouble("timeout", 60));
+    var writer = output ?? Console.Out;
+    using var session = await CliSession.OpenAsync(settings, arguments, cancellationToken, httpClient, credentialStore);
+    var timeoutSeconds = arguments.Has("wait") ? arguments.GetDouble("wait", 60) : arguments.GetDouble("timeout", 60);
+    var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(timeoutSeconds);
     string? last = null;
     while (true)
     {
       var task = await session.Client.GetTaskAsync(taskId, cancellationToken);
       if (task.Status != last)
       {
-        Console.WriteLine($"[{taskId.ToString("N")[..8]}] {task.Capability} depth {task.Depth} status {task.Status}{(task.Error is null ? string.Empty : " " + task.Error.Code)}");
+        writer.WriteLine($"[{taskId.ToString("N")[..8]}] {task.Capability} depth {task.Depth} status {task.Status}{(task.Error is null ? string.Empty : " " + task.Error.Code)}");
         last = task.Status;
       }
 
@@ -34,10 +43,18 @@ internal static class TaskCommands
     }
   }
 
-  public static async Task<int> InspectAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
+  public static async Task<int> InspectAsync(
+    ConsoleArguments arguments,
+    ConsoleSettings settings,
+    CancellationToken cancellationToken,
+    HttpClient? httpClient = null,
+    ICredentialStore? credentialStore = null,
+    TextWriter? output = null)
   {
+    arguments.RequireOnly("base-url", "url", "registration-key", "api-key", "agent-key", "domain", "follow");
     var taskId = ParseTaskId(arguments);
-    using var session = await CliSession.OpenAsync(settings, arguments, cancellationToken);
+    var writer = output ?? Console.Out;
+    using var session = await CliSession.OpenAsync(settings, arguments, cancellationToken, httpClient, credentialStore);
     var visited = new HashSet<Guid>();
     while (visited.Add(taskId))
     {
@@ -52,7 +69,7 @@ internal static class TaskCommands
         return ExitCodes.Failed;
       }
 
-      Console.WriteLine(JsonSerializer.Serialize(task, CliSession.OutputJson));
+      writer.WriteLine(JsonSerializer.Serialize(task, CliSession.OutputJson));
       if (!arguments.Has("follow"))
         return ExitCodes.Success;
 

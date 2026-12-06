@@ -14,6 +14,7 @@ internal static class DiscoverCommand
     HttpClient? httpClient = null,
     TextWriter? output = null)
   {
+    arguments.RequireOnly("base-url", "url", "registration-key", "api-key", "agent-key", "domain", "capability", "online-only", "limit", "all", "json");
     if (arguments.SubArguments.Count > 0)
       throw new ArgumentException("Usage: discover [--domain d] [--capability c] [--online-only] [--limit n] [--all] [--json]");
 

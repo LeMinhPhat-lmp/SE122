@@ -21,31 +21,9 @@ internal static class RunCommand
 
   public static async Task<int> RunAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
   {
-    if (arguments.SubArguments.Count != 1)
-      throw new ArgumentException($"Usage: run <{string.Join('|', ReferenceAgentCatalog.All.Keys)}|file.json> [--name n] [--domain d] [--capability-behavior b] [--verbose]");
-
-    var source = arguments.SubArguments[0];
+    var (options, reference) = BuildOptions(arguments, settings);
     var loggerFactory = new ConsoleLoggerFactory(arguments.Has("verbose") ? LogLevel.Debug : LogLevel.Information);
-    IReferenceAgent? reference = ReferenceAgentCatalog.All.TryGetValue(source, out var create) ? create() : null;
-    var card = reference is not null ? reference.Card : ReadCard(source);
-    card = card with
-    {
-      Name = arguments.Get("name") ?? card.Name,
-      Domain = arguments.Get("domain") ?? card.Domain
-    };
-
-    var options = new AgentHostOptions
-    {
-      BaseUrl = settings.BaseUrl,
-      RegistrationKey = settings.RequireRegistrationKey(),
-      AgentKey = $"{card.Domain}/{card.Name}",
-      Card = card,
-      Handlers = new Dictionary<string, Func<TaskInvocation, Task<InvocationResult>>>(),
-      HeartbeatInterval = TimeSpan.FromSeconds(arguments.GetDouble("heartbeat", 15)),
-      DeregisterOnStop = arguments.Has("deregister-on-stop"),
-      DrainSeconds = arguments.GetInt("drain", 10),
-      InvocationObserver = arguments.Has("verbose") ? (invocation, result) => PrintPayloads(card.Name, invocation, result) : null
-    };
+    var card = options.Card;
 
     var host = reference is not null
       ? ReferenceAgentHost.Create(reference, options, loggerFactory: loggerFactory)
@@ -66,6 +44,41 @@ internal static class RunCommand
     await host.StopAsync();
     Console.WriteLine($"[{card.Name}] stopped: {host.StopReason}");
     return host.StopReason == "stopped" ? ExitCodes.Success : ExitCodes.Failed;
+  }
+
+  internal static (AgentHostOptions Options, IReferenceAgent? Reference) BuildOptions(ConsoleArguments arguments, ConsoleSettings settings)
+  {
+    arguments.RequireOnly(
+      "base-url", "url", "registration-key", "api-key", "name", "domain", "agent-key",
+      "capability-behavior", "heartbeat", "deregister-on-stop", "drain", "timeout",
+      "delay-ms", "reconnect-after-ms", "answer-after-reconnect", "next-agent-id", "next-capability", "verbose");
+
+    if (arguments.SubArguments.Count != 1)
+      throw new ArgumentException($"Usage: run <{string.Join('|', ReferenceAgentCatalog.All.Keys)}|file.json> [--name n] [--domain d] [--agent-key k] [--capability-behavior b] [--verbose]");
+
+    var source = arguments.SubArguments[0];
+    IReferenceAgent? reference = ReferenceAgentCatalog.All.TryGetValue(source, out var create) ? create() : null;
+    var card = reference is not null ? reference.Card : ReadCard(source);
+    card = card with
+    {
+      Name = arguments.Get("name") ?? card.Name,
+      Domain = arguments.Get("domain") ?? card.Domain
+    };
+
+    var agentKey = arguments.Get("agent-key") ?? $"{card.Domain}/{card.Name}";
+    var options = new AgentHostOptions
+    {
+      BaseUrl = settings.BaseUrl,
+      RegistrationKey = settings.RequireRegistrationKey(),
+      AgentKey = agentKey,
+      Card = card,
+      Handlers = new Dictionary<string, Func<TaskInvocation, Task<InvocationResult>>>(),
+      HeartbeatInterval = TimeSpan.FromSeconds(arguments.GetDouble("heartbeat", 15)),
+      DeregisterOnStop = arguments.Has("deregister-on-stop"),
+      DrainSeconds = arguments.GetInt("drain", 10),
+      InvocationObserver = arguments.Has("verbose") ? (invocation, result) => PrintPayloads(card.Name, invocation, result) : null
+    };
+    return (options, reference);
   }
 
   private static AgentCardSubmission ReadCard(string path)
