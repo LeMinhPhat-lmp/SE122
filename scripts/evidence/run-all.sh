@@ -73,6 +73,19 @@ if selected 3; then
   elif [ -z "${AERS_REGISTRATION_KEY:-}" ]; then block 3 "AERS_REGISTRATION_KEY is not set"
   else run_level 3 level-3-agent-simulation.log "$SCRIPT_DIR/level3-agent-simulation.sh" --base-url "$BASE_URL"; fi
 fi
+# Run level 7 while the demo-profile server at BASE_URL is still up (levels 5 and 6 manage and tear down the compose stack).
+if selected 7; then
+  if [ "$SERVER_STATE" != running ]; then block 7 "server not reachable at $BASE_URL. Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
+  elif [ -z "${AERS_REGISTRATION_KEY:-}" ]; then block 7 "AERS_REGISTRATION_KEY is not set. Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
+  elif [ ! -d "$ROOT/src/AERS.AgentConsole/Demo" ]; then block 7 "the demo command is not present in src/AERS.AgentConsole (task T-06). Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
+  else
+    COMMANDS+=("$(sanitize_command "AERS__RegistrationKey=*** dotnet run --project $ROOT/src/AERS.AgentConsole -c Release -- demo recursive --json --base-url $BASE_URL")")
+    set +e
+    AERS__RegistrationKey="$AERS_REGISTRATION_KEY" dotnet run --project "$ROOT/src/AERS.AgentConsole" -c Release -- demo recursive --json --base-url "$BASE_URL" 2>&1 | redact > "$RAW/level-7-recursive-demo.log"
+    echo "${PIPESTATUS[0]}" > "$STATUS/level-7.exit"
+    set -e
+  fi
+fi
 if selected 4; then
   if [ "$SERVER_STATE" != running ]; then block 4 "server not reachable at $BASE_URL"
   elif [ -z "${AERS_REGISTRATION_KEY:-}" ]; then block 4 "AERS_REGISTRATION_KEY is not set"
@@ -99,18 +112,6 @@ if selected 6; then
   if [ "$CONTAINER_ENGINE" = none ]; then block 6 "no container engine available. Run: scripts/chaos/run-drill.sh"
   elif [ ! -f "$ROOT/deploy/docker-compose.yml" ]; then block 6 "deploy/docker-compose.yml is missing (task T-08). Run: scripts/chaos/run-drill.sh"
   else step_level 6 failure-drill level-6-failure-drill.log "$ROOT/scripts/chaos/run-drill.sh" --run-id "drill-$RUN_ID"; fi
-fi
-if selected 7; then
-  if [ "$SERVER_STATE" != running ]; then block 7 "server not reachable at $BASE_URL. Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
-  elif [ -z "${AERS_REGISTRATION_KEY:-}" ]; then block 7 "AERS_REGISTRATION_KEY is not set. Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
-  elif [ ! -d "$ROOT/src/AERS.AgentConsole/Demo" ]; then block 7 "the demo command is not present in src/AERS.AgentConsole (task T-06). Run: dotnet run --project src/AERS.AgentConsole -- demo recursive --json"
-  else
-    COMMANDS+=("$(sanitize_command "AERS__RegistrationKey=*** dotnet run --project $ROOT/src/AERS.AgentConsole -c Release -- demo recursive --json --base-url $BASE_URL")")
-    set +e
-    AERS__RegistrationKey="$AERS_REGISTRATION_KEY" dotnet run --project "$ROOT/src/AERS.AgentConsole" -c Release -- demo recursive --json --base-url "$BASE_URL" 2>&1 | redact > "$RAW/level-7-recursive-demo.log"
-    echo "${PIPESTATUS[0]}" > "$STATUS/level-7.exit"
-    set -e
-  fi
 fi
 
 DIRTY=false; [ -n "$(git status --porcelain 2>/dev/null || true)" ] && DIRTY=true
