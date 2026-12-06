@@ -180,6 +180,23 @@ public sealed class AgentHostTests
   }
 
   [Fact]
+  public async Task Heartbeat_TransientTimeoutDoesNotKillLoop_AndStopStillEndsPromptly()
+  {
+    var stub = new StubAers { TransientTimeoutCount = 1 };
+    var transport = new FakeHubTransport();
+    await using var host = CreateHost(stub, transport, EchoHandler(() => { }));
+    await host.StartAsync();
+
+    await TestWait.UntilAsync(() => stub.SuccessfulHeartbeats >= 2, "heartbeats to continue after a transient TaskCanceledException");
+    Assert.False(host.Running.IsCompleted);
+    Assert.Equal(1, stub.TimeoutsThrown);
+
+    await host.StopAsync().WaitAsync(TimeSpan.FromSeconds(2));
+    Assert.True(host.Running.IsCompleted);
+    Assert.Equal("stopped", host.StopReason);
+  }
+
+  [Fact]
   public async Task Stop_DoesNotDeregisterUnlessConfigured()
   {
     var stub = new StubAers();
@@ -363,8 +380,16 @@ public sealed class AgentHostTests
   {
     private readonly object gate = new();
     private readonly List<string> requests = [];
+    private int timeoutsThrown;
+    private int successfulHeartbeats;
 
     public HttpStatusCode HeartbeatStatus { get; init; } = HttpStatusCode.NoContent;
+
+    public int TransientTimeoutCount { get; init; }
+
+    public int TimeoutsThrown => Volatile.Read(ref timeoutsThrown);
+
+    public int SuccessfulHeartbeats => Volatile.Read(ref successfulHeartbeats);
 
     public IReadOnlyList<string> Requests
     {
@@ -387,7 +412,14 @@ public sealed class AgentHostTests
           Content = new StringContent($$"""{"agentId":"{{Guid.NewGuid():D}}","apiKey":"aers_test"}""", Encoding.UTF8, "application/json")
         });
       if (path.EndsWith("/heartbeat", StringComparison.Ordinal))
+      {
+        if (Interlocked.Increment(ref timeoutsThrown) <= TransientTimeoutCount)
+          throw new TaskCanceledException("Simulated HttpClient timeout.");
+        Interlocked.Decrement(ref timeoutsThrown);
+        if (HeartbeatStatus == HttpStatusCode.NoContent)
+          Interlocked.Increment(ref successfulHeartbeats);
         return Task.FromResult(new HttpResponseMessage(HeartbeatStatus));
+      }
       return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
     }
   }

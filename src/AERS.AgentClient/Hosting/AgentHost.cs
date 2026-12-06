@@ -188,7 +188,7 @@ public sealed class AgentHost : IAsyncDisposable
         await Task.Delay(options.HeartbeatInterval, timeProvider, cancellationToken);
         await client!.HeartbeatAsync(agentId, cancellationToken);
       }
-      catch (OperationCanceledException)
+      catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
       {
         return;
       }
@@ -202,9 +202,9 @@ public sealed class AgentHost : IAsyncDisposable
         End("agent deregistered");
         return;
       }
-      catch (Exception ex) when (ex is AersApiException or HttpRequestException)
+      catch (Exception ex) when (ex is AersApiException or HttpRequestException or TaskCanceledException or TimeoutException)
       {
-        logger.LogWarning("Heartbeat failed transiently; retrying.");
+        logger.LogWarning("Heartbeat failed transiently ({ErrorType}); retrying.", ex.GetType().Name);
       }
     }
   }
