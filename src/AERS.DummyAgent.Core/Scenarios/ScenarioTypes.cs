@@ -8,12 +8,22 @@ public sealed record ScenarioStep(int Number, string Text, DateTimeOffset At);
 
 /// <summary>
 /// Outcome of one scenario. <paramref name="Unsupported"/> means the scenario could not run in this environment (for example it
-/// needs the docker compose stack): it is never a PASS and the command line reports it with exit code 2, not 1.
+/// needs the docker compose stack); <paramref name="Unverified"/> means the scenario ran but could not prove a required
+/// assertion (for example <c>orphan-root</c> without an audit probe). Neither is a PASS and the CLI reports them with exit code 2.
 /// </summary>
-public sealed record ScenarioResult(string Name, bool Passed, string Message, IReadOnlyList<ScenarioStep> Steps, bool Unsupported = false);
+public sealed record ScenarioResult(
+  string Name,
+  bool Passed,
+  string Message,
+  IReadOnlyList<ScenarioStep> Steps,
+  bool Unsupported = false,
+  bool Unverified = false);
 
 /// <summary>Thrown when an expectation of a scenario is not met. The message names the failed expectation.</summary>
 public sealed class ScenarioFailedException(string message) : Exception(message);
+
+/// <summary>Thrown when a scenario cannot verify a required post-condition (for example missing audit probe); never reported as PASS.</summary>
+public sealed class ScenarioUnverifiedException(string message) : Exception(message);
 
 /// <summary>A runnable end-to-end check against a live AERS server (contract A81).</summary>
 public interface IScenario
@@ -75,6 +85,12 @@ public sealed class ScenarioContext
 
   /// <summary>How long scenarios wait for a server-side timeout before concluding the server profile is wrong.</summary>
   public TimeSpan TimeoutProbe { get; init; } = TimeSpan.FromSeconds(60);
+
+  /// <summary>
+  /// Quiet observation window after the second reconnect in <c>caller-offline</c> to prove an acknowledged result is not
+  /// redelivered (<c>GET /tasks/{id}</c> does not expose <c>acknowledged_at</c>).
+  /// </summary>
+  public TimeSpan RedeliveryQuietPeriod { get; init; } = AsyncScenarios.RedeliveryQuietPeriod;
 }
 
 /// <summary>Plain delegate-based scenario, so that a scenario is one method and a few lines of metadata.</summary>

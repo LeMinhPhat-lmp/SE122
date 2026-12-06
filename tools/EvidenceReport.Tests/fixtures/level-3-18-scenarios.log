@@ -1,0 +1,22 @@
+[async-ab] A submits a task to B; the result arrives later and is persisted.
+PASS async-ab: task 5c22138b completed through AERS and is persisted as completed (depth 0, root = itself).
+PASS caller-offline: task d0628aaf: result persisted while the caller was offline, redelivered once, acknowledged, not redelivered.
+PASS timeout: silent target: task failed with TASK_TIMEOUT after 8.6 s.
+PASS target-reconnect: target dropped and reconnected; the task completed after 1.0 s without TARGET_UNAVAILABLE.
+PASS target-vanishes: target vanished: task failed with TARGET_UNAVAILABLE (retryable) after 4.9 s, before the task deadline.
+PASS child-deadline: child task ended -0.0 s after its parent although it was created 3 s later: its deadline was clamped to the parent's.
+PASS chain-abc: A -> B -> C: T2 has parent T1, root T1, depth 1; the result returned through B.
+PASS cycle: A -> B -> C -> A: the last hop was rejected with CYCLE_DETECTED (details.rootTaskId = T1); no task row exists for it.
+PASS self-call: A -> A is rejected at creation with CYCLE_DETECTED.
+PASS depth: depth limit 3: tasks at depth 3 are accepted, depth 4 is rejected with DEPTH_EXCEEDED.
+PASS rate-limit: rate limit 20 per window: exactly 20 accepted, then RATE_LIMITED (remaining 0, resetAt set); calls work again after resetAt.
+PASS cross-domain: cross-domain call, read and discovery are rejected with DOMAIN_FORBIDDEN (403); an unknown agent is 404 first.
+PASS revoked-key: revoked key: 401 on REST, hub connection closed and refused, host stopped with reason 'credential revoked'.
+PASS orphan-root: orphan root accepted; its audit event carries orphanSuspect, the linked child's does not.
+PASS jobhunt-register: 4 reference agents registered and discovered.
+PASS jobhunt-search: search_jobs returned 4 schema-valid jobs enriched by Company Research; the second call was identical.
+PASS jobhunt-recommend: recommend_jobs returned 3 ordered, schema-valid recommendations through two parallel child tasks; the second call was identical.
+PASS jobhunt-loopback: loopback: recommend_jobs -> search_jobs -> research_company(Loopback Industries) -> recommend_jobs rejected with CYCLE_DETECTED; the root failed with UPSTREAM_FAILED.
+SCENARIO S9-jobhunt START
+SCENARIO S9-jobhunt RESULT PASS 4 registrations (201) and a discovery result with the 4 agents
+SCENARIO S9-jobhunt END

@@ -49,4 +49,17 @@ Narration (what to say):
 
 ## Scenarios
 
-Added by T-05.
+The scenario runner (`aers scenario <name|list|all|multi>`) exercises 18 single-instance scenarios (`all`, contract A81) plus 5 Week 12 multi-instance scenarios (`multi`).
+
+```bash
+dotnet run --project src/AERS.AgentConsole -- scenario list
+dotnet run --project src/AERS.AgentConsole -- scenario all --base-url http://localhost:8080 --registration-key <key>
+dotnet run --project src/AERS.AgentConsole -- scenario orphan-root --base-url http://localhost:8080 --registration-key <key>
+dotnet run --project src/AERS.AgentConsole -- scenario multi --base-url http://localhost:8080 --registration-key <key>
+```
+
+Verdicts and exit codes:
+- `PASS` (exit `0`): every expectation of the scenario was verified with direct evidence.
+- `FAIL` (exit `1`): at least one expectation failed or the server returned an unexpected error.
+- `SKIP` (exit `2`): the scenario requires the Docker Compose stack (`RequiresCompose=true`), which is unavailable.
+- `UNVERIFIED` (exit `2`): the scenario ran but could not prove a required post-condition. Specifically, `orphan-root` queries `audit_events` via `DockerComposeAuditProbe` (`docker compose exec -T postgres psql`) when the Compose PostgreSQL container is running; if no audit probe is available, `orphan-root` prints `UNVERIFIED orphan-root:` and exits `2` rather than reporting a false `PASS`.

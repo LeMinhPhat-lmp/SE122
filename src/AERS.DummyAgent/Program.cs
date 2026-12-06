@@ -177,13 +177,16 @@ static async Task<int> RunScenarioAsync(Uri baseUrl, string? registrationKey, Co
     : command.Get("name") ?? throw new ArgumentException("Usage: scenario <name|list|all|multi> [--agents n --tasks n --instances n].");
 
   using var http = new HttpClient { BaseAddress = baseUrl };
+  var composeOptions = AERS.DummyAgent.Core.Chaos.DockerComposeChaosOptions.FromEnvironment();
+  var auditProbe = await AERS.DummyAgent.Core.Chaos.DockerComposeAuditProbe.TryCreateAsync(composeOptions);
   var context = new ScenarioContext
   {
     BaseUrl = baseUrl,
     RegistrationKey = registrationKey,
     Http = http,
     Log = Console.WriteLine,
-    Chaos = new AERS.DummyAgent.Core.Chaos.DockerComposeChaos(AERS.DummyAgent.Core.Chaos.DockerComposeChaosOptions.FromEnvironment()),
+    Chaos = new AERS.DummyAgent.Core.Chaos.DockerComposeChaos(composeOptions),
+    AuditProbe = auditProbe,
     Parameters = new[] { "agents", "tasks", "instances" }
       .Select(key => (Key: key, Value: command.Get(key)))
       .Where(item => item.Value is not null)

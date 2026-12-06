@@ -47,6 +47,10 @@ public sealed class ScenarioRunner
     {
       return new ScenarioResult(scenario.Name, false, ex.Message, run.Steps);
     }
+    catch (ScenarioUnverifiedException ex)
+    {
+      return new ScenarioResult(scenario.Name, false, ex.Message, run.Steps, Unverified: true);
+    }
     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
     {
       return new ScenarioResult(scenario.Name, false,

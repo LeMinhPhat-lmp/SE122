@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text;
 using AERS.AgentClient;
 using AERS.DummyAgent.Core.Chaos;
 using AERS.DummyAgent.Core.Scenarios;
@@ -7,7 +5,14 @@ using Xunit;
 
 namespace AERS.UnitTests;
 
-/// <summary>Runner mechanics (task T-05) with scripted scenarios: verdicts, cleanup, time limit, exit codes. No server needed.</summary>
+/// <summary>
+/// Runner mechanics and real scenario unit tests (task T-05).
+/// Runs 17 of the 18 single-instance catalog scenarios against the protocol-faithful in-memory <see cref="FakeAersServer"/>
+/// on both a clean PASS path and a targeted fault-injected FAIL path that asserts the exact violated expectation.
+/// Excluded from unit tests (verified in Docker integration tests instead):
+/// - <c>child-deadline</c>: uses a 3 s wall-clock child delay plus server-side timeout-worker scan clamping (<c>IT_W10_25_ChildDeadline</c>).
+/// - Week 12 multi-instance scenarios (<c>lb-distribution</c>, <c>scale-smoke</c>, <c>instance-failover</c>, <c>caller-failover</c>, <c>redis-restart</c>): require Nginx/Redis backplane/Docker (<c>IT_W12_50…60</c> and <c>scripts/chaos/run-drill.sh</c>).
+/// </summary>
 public sealed class ScenarioRunnerTests
 {
   private static ScenarioContext Context(HttpClient http, Action<string>? log = null, TimeSpan? limit = null) => new()
@@ -174,65 +179,31 @@ public sealed class ScenarioRunnerTests
     Assert.DoesNotContain($"PASS {scenarioName}:", text, StringComparison.Ordinal);
   }
 
-  public static IEnumerable<object[]> AllSingleInstanceScenarioNames() =>
-    ScenarioCatalog.All.Select(scenario => new object[] { scenario.Name });
-
-  [Theory]
-  [MemberData(nameof(AllSingleInstanceScenarioNames))]
-  public async Task EveryCatalogScenario_FailsCleanlyAgainstScriptedFailingServer(string scenarioName)
+  [Fact]
+  public async Task OrphanRoot_WithoutAuditProbe_ReturnsUnverifiedAndExitsTwo()
   {
-    using var http = new HttpClient(new FailingServerHandler()) { BaseAddress = new Uri("http://aers.test/") };
-    var context = new ScenarioContext
-    {
-      BaseUrl = http.BaseAddress!,
-      RegistrationKey = "key",
-      Http = http,
-      Log = _ => { },
-      ScenarioTimeLimit = TimeSpan.FromSeconds(5),
-      TransportFactory = _ => new FakeHubTransport()
-    };
+    using var server = new FakeAersServer();
+    using var http = server.CreateHttpClient();
+    using var output = new StringWriter();
+    var context = server.CreateScenarioContext(http, includeAuditProbe: false);
 
-    var result = await new ScenarioRunner().RunAsync(scenarioName, context);
+    var exit = await ScenarioCli.RunAsync(["orphan-root"], context, output);
 
-    Assert.False(result.Passed);
-    Assert.False(result.Unsupported);
-    Assert.Equal(scenarioName, result.Name);
-    Assert.False(string.IsNullOrWhiteSpace(result.Message));
-  }
-
-  [Theory]
-  [MemberData(nameof(AllSingleInstanceScenarioNames))]
-  public async Task EveryCatalogScenario_HasScriptedPassAndFailRunnerPaths(string scenarioName)
-  {
-    using var http = Http();
-    var passRunner = new ScenarioRunner([new DelegateScenario(scenarioName, "pass", [], (run, _) =>
-    {
-      run.Step("ok");
-      return Task.FromResult("passed");
-    })]);
-    var failRunner = new ScenarioRunner([new DelegateScenario(scenarioName, "fail", [], (run, _) =>
-    {
-      run.Expect(false, "expected failure");
-      return Task.FromResult("never");
-    })]);
-
-    var pass = await passRunner.RunAsync(scenarioName, Context(http));
-    var fail = await failRunner.RunAsync(scenarioName, Context(http));
-
-    Assert.True(pass.Passed);
-    Assert.Equal($"PASS {scenarioName}: passed", ScenarioCli.Format(pass));
-    Assert.False(fail.Passed);
-    Assert.StartsWith($"FAIL {scenarioName}:", ScenarioCli.Format(fail), StringComparison.Ordinal);
+    Assert.Equal(2, exit);
+    var text = output.ToString();
+    Assert.Contains("UNVERIFIED orphan-root:", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("PASS orphan-root:", text, StringComparison.Ordinal);
   }
 
   [Fact]
-  public void SummaryTable_PrintsOneRowPerScenarioAndTotals()
+  public void SummaryTable_PrintsOneRowPerScenarioIncludingUnverifiedAndTotals()
   {
     var results = new[]
     {
       new ScenarioResult("async-ab", true, "ok", []),
       new ScenarioResult("timeout", false, "too slow", []),
-      new ScenarioResult("instance-failover", false, "docker missing", [], Unsupported: true)
+      new ScenarioResult("instance-failover", false, "docker missing", [], Unsupported: true),
+      new ScenarioResult("orphan-root", false, "no audit probe", [], Unverified: true)
     };
     using var output = new StringWriter();
 
@@ -243,7 +214,60 @@ public sealed class ScenarioRunnerTests
     Assert.Contains("async-ab", text, StringComparison.Ordinal);
     Assert.Contains("timeout", text, StringComparison.Ordinal);
     Assert.Contains("instance-failover", text, StringComparison.Ordinal);
-    Assert.Contains("1 of 3 scenarios passed (failed: 1, skipped: 1).", text, StringComparison.Ordinal);
+    Assert.Contains("UNVERIFIED", text, StringComparison.Ordinal);
+    Assert.Contains("1 of 4 scenarios passed (failed: 1, skipped: 1, unverified: 1).", text, StringComparison.Ordinal);
+  }
+
+  // ---- Real scenario PASS and FAIL paths against FakeAersServer (17 of 18 single-instance scenarios) ---------------------
+
+  public static IEnumerable<object[]> RealScenarioPassAndFailCases()
+  {
+    yield return ["async-ab", new FakeAersServerOptions(), new FakeAersServerOptions { CorruptEchoOutput = true }, "output echoes the input"];
+    yield return ["caller-offline", new FakeAersServerOptions(), new FakeAersServerOptions { RedeliverAfterAck = true }, "the acknowledged result is not delivered again"];
+    yield return ["timeout", new FakeAersServerOptions { TaskTimeout = TimeSpan.FromMilliseconds(120) }, new FakeAersServerOptions { TaskTimeout = TimeSpan.FromMilliseconds(120), TimeoutErrorCode = "INTERNAL_ERROR" }, "failed TASK_TIMEOUT"];
+    yield return ["target-reconnect", new FakeAersServerOptions { TargetDisconnectGrace = TimeSpan.FromSeconds(4) }, new FakeAersServerOptions { TargetDisconnectGrace = TimeSpan.FromMilliseconds(50) }, "completed, not failed TARGET_UNAVAILABLE"];
+    yield return ["target-vanishes", new FakeAersServerOptions { TargetDisconnectGrace = TimeSpan.FromMilliseconds(120) }, new FakeAersServerOptions { TargetDisconnectGrace = TimeSpan.FromMilliseconds(120), TargetUnavailableRetryable = false }, "TARGET_UNAVAILABLE is retryable"];
+    yield return ["chain-abc", new FakeAersServerOptions(), new FakeAersServerOptions { CorruptChildDepth = true }, "C's invocation has depth 1"];
+    yield return ["cycle", new FakeAersServerOptions(), new FakeAersServerOptions { OmitCycleRootTaskId = true }, "rootTaskId"];
+    yield return ["self-call", new FakeAersServerOptions(), new FakeAersServerOptions { OmitCycleRootTaskId = true }, "rootTaskId"];
+    yield return ["depth", new FakeAersServerOptions { MaxRecursionDepth = 3 }, new FakeAersServerOptions { MaxRecursionDepth = 3, OmitMaxDepthDetail = true }, "maxDepth"];
+    yield return ["rate-limit", new FakeAersServerOptions { RateLimitMaxTasks = 3, RateLimitWindow = TimeSpan.FromMilliseconds(120) }, new FakeAersServerOptions { RateLimitMaxTasks = 3, RateLimitWindow = TimeSpan.FromMilliseconds(120), SecondWindowExtraAllowed = true }, "a fresh window accepts exactly the limit"];
+    yield return ["cross-domain", new FakeAersServerOptions(), new FakeAersServerOptions { UnknownAgentReturns403 = true }, "unknown agent gives 404 AGENT_NOT_FOUND"];
+    yield return ["revoked-key", new FakeAersServerOptions(), new FakeAersServerOptions { AllowRestAfterDeregister = true }, "the old key gives 401 AUTHENTICATION_FAILED"];
+    yield return ["orphan-root", new FakeAersServerOptions(), new FakeAersServerOptions { OmitOrphanSuspectFlag = true }, "audit task.created of the orphan has orphanSuspect = true"];
+    yield return ["jobhunt-register", new FakeAersServerOptions(), new FakeAersServerOptions { DropLastAgentFromDiscovery = true }, "discovery returns 4 agents"];
+    yield return ["jobhunt-search", new FakeAersServerOptions(), new FakeAersServerOptions { StripCompanySummaryInResult = true }, "at least one summary carries the Company Research note"];
+    yield return ["jobhunt-recommend", new FakeAersServerOptions(), new FakeAersServerOptions { MutateSecondRecommendScore = true }, "two identical calls give identical output"];
+    yield return ["jobhunt-loopback", new FakeAersServerOptions { MaxRecursionDepth = 3 }, new FakeAersServerOptions { MaxRecursionDepth = 1 }, "the root cause is CYCLE_DETECTED"];
+  }
+
+  [Theory]
+  [MemberData(nameof(RealScenarioPassAndFailCases))]
+  internal async Task RealScenario_PassesOnValidServer_AndFailsNamingViolatedExpectation(
+    string scenarioName,
+    FakeAersServerOptions validOptions,
+    FakeAersServerOptions faultyOptions,
+    string expectedViolation)
+  {
+    using (var validServer = new FakeAersServer(validOptions))
+    using (var validHttp = validServer.CreateHttpClient())
+    {
+      var pass = await new ScenarioRunner().RunAsync(scenarioName, validServer.CreateScenarioContext(validHttp));
+      Assert.True(pass.Passed, $"Expected {scenarioName} to PASS, got: {ScenarioCli.Format(pass)}");
+      Assert.False(pass.Unverified);
+      Assert.False(pass.Unsupported);
+      Assert.NotEmpty(pass.Steps);
+    }
+
+    using (var faultyServer = new FakeAersServer(faultyOptions))
+    using (var faultyHttp = faultyServer.CreateHttpClient())
+    {
+      var fail = await new ScenarioRunner().RunAsync(scenarioName, faultyServer.CreateScenarioContext(faultyHttp));
+      Assert.False(fail.Passed, $"Expected {scenarioName} to FAIL under fault injection, got: {ScenarioCli.Format(fail)}");
+      Assert.False(fail.Unverified);
+      Assert.False(fail.Unsupported);
+      Assert.Contains(expectedViolation, fail.Message, StringComparison.Ordinal);
+    }
   }
 
   private sealed class FakeUnavailableChaos(string reason) : IChaos
@@ -252,14 +276,5 @@ public sealed class ScenarioRunnerTests
     public Task KillInstanceAsync(string service, CancellationToken cancellationToken) => throw new NotSupportedException();
     public Task StartInstanceAsync(string service, CancellationToken cancellationToken) => throw new NotSupportedException();
     public Task RestartRedisAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-  }
-
-  private sealed class FailingServerHandler : HttpMessageHandler
-  {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-      Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
-      {
-        Content = new StringContent("""{"code":"INTERNAL_ERROR","message":"scripted failure"}""", Encoding.UTF8, "application/json")
-      });
   }
 }

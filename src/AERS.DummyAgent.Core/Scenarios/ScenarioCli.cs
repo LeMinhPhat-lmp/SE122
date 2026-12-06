@@ -61,26 +61,30 @@ public static class ScenarioCli
     return ExitCode([single]);
   }
 
-  /// <summary>0 all passed, 1 a scenario failed, 2 a scenario could not run here (and none failed).</summary>
+  /// <summary>0 all passed, 1 a scenario failed, 2 a scenario could not run or could not be verified here (and none failed).</summary>
   private static int ExitCode(IReadOnlyList<ScenarioResult> results) =>
-    results.Any(item => !item.Passed && !item.Unsupported) ? 1 : results.Any(item => item.Unsupported) ? 2 : 0;
+    results.Any(item => !item.Passed && !item.Unsupported && !item.Unverified)
+      ? 1
+      : results.Any(item => item.Unsupported || item.Unverified) ? 2 : 0;
+
+  public static string Verdict(ScenarioResult result) =>
+    result.Passed ? "PASS" : result.Unsupported ? "SKIP" : result.Unverified ? "UNVERIFIED" : "FAIL";
 
   public static string Format(ScenarioResult result) =>
-    $"{(result.Passed ? "PASS" : result.Unsupported ? "SKIP" : "FAIL")} {result.Name}: {result.Message}";
+    $"{Verdict(result)} {result.Name}: {result.Message}";
 
   public static void WriteSummaryTable(IReadOnlyList<ScenarioResult> results, TextWriter output)
   {
     var passed = results.Count(item => item.Passed);
     var skipped = results.Count(item => item.Unsupported);
-    var failed = results.Count - passed - skipped;
-    output.WriteLine($"{"Scenario",-20} {"Verdict",-6} Message");
-    output.WriteLine(new string('-', 60));
+    var unverified = results.Count(item => item.Unverified);
+    var failed = results.Count - passed - skipped - unverified;
+    output.WriteLine($"{"Scenario",-20} {"Verdict",-10} Message");
+    output.WriteLine(new string('-', 64));
     foreach (var result in results)
-    {
-      var verdict = result.Passed ? "PASS" : result.Unsupported ? "SKIP" : "FAIL";
-      output.WriteLine($"{result.Name,-20} {verdict,-6} {result.Message}");
-    }
+      output.WriteLine($"{result.Name,-20} {Verdict(result),-10} {result.Message}");
     output.WriteLine();
-    output.WriteLine($"{passed} of {results.Count} scenarios passed (failed: {failed}, skipped: {skipped}).");
+    var unverifiedText = unverified > 0 ? $", unverified: {unverified}" : string.Empty;
+    output.WriteLine($"{passed} of {results.Count} scenarios passed (failed: {failed}, skipped: {skipped}{unverifiedText}).");
   }
 }

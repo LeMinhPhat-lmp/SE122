@@ -31,10 +31,25 @@ export Aers__BaseUrl="$BASE_URL/" Aers__RegistrationKey="$REGISTRATION_KEY"
 DUMMY=(dotnet run --project "$ROOT/src/AERS.DummyAgent" --)
 
 if "${DUMMY[@]}" scenario list >/dev/null 2>&1; then
-  marker SCENARIO all START
-  if "${DUMMY[@]}" scenario all 2>&1 | redact; then marker SCENARIO all RESULT PASS "scenario runner exit code 0"
-  else marker SCENARIO all RESULT FAIL "scenario runner exit code != 0"; FAILED=1; fi
-  marker SCENARIO all END
+  SCENARIO_TMP="$(mktemp)"
+  set +e
+  "${DUMMY[@]}" scenario all 2>&1 | redact | tee "$SCENARIO_TMP"
+  SCENARIO_EXIT="${PIPESTATUS[0]}"
+  set -e
+  if [ "$SCENARIO_EXIT" -ne 0 ]; then
+    FAILED=1
+  fi
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^(PASS|FAIL|SKIP|UNVERIFIED)[[:space:]]+([a-z0-9-]+):[[:space:]]*(.*)$ ]]; then
+      verdict="${BASH_REMATCH[1]}"
+      name="${BASH_REMATCH[2]}"
+      reason="${BASH_REMATCH[3]}"
+      marker SCENARIO "$name" START
+      marker SCENARIO "$name" RESULT "$verdict $reason"
+      marker SCENARIO "$name" END
+    fi
+  done < "$SCENARIO_TMP"
+  rm -f "$SCENARIO_TMP"
 else
   DOMAIN="sim$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   marker SCENARIO S1-echo START

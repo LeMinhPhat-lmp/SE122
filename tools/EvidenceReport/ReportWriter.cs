@@ -12,6 +12,13 @@ public static class ReportWriter
 
   public static readonly string[] ExpectedCases = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13"];
 
+  public static readonly string[] ExpectedScenarios =
+  [
+    "async-ab", "caller-offline", "timeout", "target-reconnect", "target-vanishes", "child-deadline",
+    "chain-abc", "cycle", "self-call", "depth", "rate-limit", "cross-domain", "revoked-key", "orphan-root",
+    "jobhunt-register", "jobhunt-search", "jobhunt-recommend", "jobhunt-loopback"
+  ];
+
   public static void WriteAll(string runDir)
   {
     var info = JsonDocument.Parse(File.ReadAllText(Path.Combine(runDir, "run-info.json"))).RootElement;
@@ -83,7 +90,7 @@ public static class ReportWriter
       return new LevelOutcome("FAIL", $"{results.Count(result => result.Status == "FAIL")} failed item(s), exit code {exitCode}");
     if (results.Count == 0)
       return new LevelOutcome("NOT RUN", "the log contains no result markers");
-    if (missing.Count > 0 || results.Any(result => result.Status is "NOT RUN" or "BLOCKED" or "PARTIAL"))
+    if (missing.Count > 0 || results.Any(result => result.Status is "NOT RUN" or "BLOCKED" or "PARTIAL" or "SKIP" or "UNVERIFIED"))
       return new LevelOutcome("PARTIAL", $"not every item has direct evidence{(missing.Count > 0 ? $"; missing: {string.Join(", ", missing)}" : string.Empty)}");
 
     return new LevelOutcome("PASS", $"{results.Count} item(s) with direct evidence");
@@ -157,13 +164,43 @@ public static class ReportWriter
   private static string Level2(JsonElement info, string raw, string status) =>
     TrxReport("Level 2 — Integration tests (AERS_RUN_INTEGRATION_TESTS=1)", info, raw, status, 2, "level-2_integration-test.log", EvaluateIntegration);
 
-  private static string MarkedReport(string title, JsonElement info, string raw, string status, int level, string logName, string kind, IReadOnlyList<string>? expected)
+  private static string Level3(JsonElement info, string raw, string status) =>
+    MarkedReport(
+      "Level 3 — Agent simulation",
+      info,
+      raw,
+      status,
+      3,
+      "level-3-agent-simulation.log",
+      ScenarioLogParser.Parse,
+      [.. ExpectedScenarios, "S9-jobhunt"]);
+
+  private static string MarkedReport(
+    string title,
+    JsonElement info,
+    string raw,
+    string status,
+    int level,
+    string logName,
+    string kind,
+    IReadOnlyList<string>? expected) =>
+    MarkedReport(title, info, raw, status, level, logName, log => MarkerParser.Parse(log, kind), expected);
+
+  private static string MarkedReport(
+    string title,
+    JsonElement info,
+    string raw,
+    string status,
+    int level,
+    string logName,
+    Func<string, IReadOnlyList<MarkedResult>> parse,
+    IReadOnlyList<string>? expected)
   {
     var (skipped, exit) = Execution(status, level);
     if (skipped is not null)
       return Header(title, info, skipped, null);
 
-    var results = MarkerParser.Parse(ReadOrEmpty(Path.Combine(raw, logName)), kind);
+    var results = parse(ReadOrEmpty(Path.Combine(raw, logName)));
     var builder = new StringBuilder(Header(title, info, Aggregate(results, exit, expected), logName));
     builder.AppendLine("| Item | Result | Reason |").AppendLine("|---|---|---|");
     foreach (var id in (expected ?? []).Concat(results.Select(result => result.Id)).Distinct())
@@ -183,9 +220,6 @@ public static class ReportWriter
 
     return builder.ToString();
   }
-
-  private static string Level3(JsonElement info, string raw, string status) =>
-    MarkedReport("Level 3 — Agent simulation", info, raw, status, 3, "level-3-agent-simulation.log", "SCENARIO", ["S9-jobhunt"]);
 
   public const int ExpectedDemoRows = 7;
 

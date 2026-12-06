@@ -123,3 +123,44 @@ public static class MarkerParser
     return results;
   }
 }
+
+/// <summary>
+/// Parses Level 3 agent-simulation logs: extracts each individual <c>PASS|FAIL|SKIP|UNVERIFIED &lt;name&gt;: &lt;reason&gt;</c>
+/// verdict line emitted by <c>scenario all</c> together with explicit <c>SCENARIO</c> markers (such as <c>S9-jobhunt</c>).
+/// </summary>
+public static partial class ScenarioLogParser
+{
+  [GeneratedRegex(@"^(PASS|FAIL|SKIP|UNVERIFIED) ([a-z0-9-]+): (.*)$", RegexOptions.CultureInvariant)]
+  private static partial Regex VerdictLinePattern();
+
+  public static IReadOnlyList<MarkedResult> Parse(string log)
+  {
+    var ordered = new List<string>();
+    var byId = new Dictionary<string, MarkedResult>(StringComparer.Ordinal);
+
+    foreach (var line in log.Split('\n').Select(item => item.TrimEnd('\r')))
+    {
+      var match = VerdictLinePattern().Match(line);
+      if (!match.Success)
+        continue;
+      var status = match.Groups[1].Value;
+      var id = match.Groups[2].Value;
+      var reason = match.Groups[3].Value.Trim();
+      if (!byId.ContainsKey(id))
+        ordered.Add(id);
+      byId[id] = new MarkedResult(id, status, reason, []);
+    }
+
+    var hasIndividualLines = ordered.Count > 0;
+    foreach (var marked in MarkerParser.Parse(log, "SCENARIO"))
+    {
+      if (hasIndividualLines && marked.Id == "all")
+        continue;
+      if (!byId.ContainsKey(marked.Id))
+        ordered.Add(marked.Id);
+      byId[marked.Id] = marked;
+    }
+
+    return ordered.Select(id => byId[id]).ToList();
+  }
+}

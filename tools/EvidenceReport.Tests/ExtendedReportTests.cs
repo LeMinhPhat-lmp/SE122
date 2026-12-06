@@ -139,4 +139,48 @@ public sealed class ExtendedReportTests : IDisposable
     Assert.EndsWith("tail", document);
     Assert.DoesNotContain("old", document);
   }
+
+  [Fact]
+  public void Level3_parser_extracts_all_18_scenarios_and_passes_only_when_all_18_pass()
+  {
+    var fullLog = Fixture("level-3-18-scenarios.log");
+    var parsed = ScenarioLogParser.Parse(fullLog);
+    Assert.Equal(19, parsed.Count); // 18 scenarios + S9-jobhunt
+    foreach (var name in ReportWriter.ExpectedScenarios)
+      Assert.Contains(parsed, item => item.Id == name && item.Status == "PASS");
+
+    var runDir = Path.Combine(_root, "run-level3-pass");
+    Write("run-level3-pass/run-info.json", Fixture("run-info.json"));
+    Write("run-level3-pass/evidence/status/level-3.exit", "0");
+    Write("run-level3-pass/evidence/raw/level-3-agent-simulation.log", fullLog);
+    ReportWriter.WriteAll(runDir);
+
+    var report = File.ReadAllText(Path.Combine(runDir, "03-agent-simulation-result.md"));
+    Assert.Contains("**Result: PASS**", report);
+    foreach (var name in ReportWriter.ExpectedScenarios)
+      Assert.Contains($"| {name} | PASS |", report);
+
+    // Replacing one scenario PASS with UNVERIFIED or removing one scenario must prevent PASS.
+    var unverifiedLog = fullLog.Replace("PASS orphan-root:", "UNVERIFIED orphan-root:", StringComparison.Ordinal);
+    var unverifiedDir = Path.Combine(_root, "run-level3-unverified");
+    Write("run-level3-unverified/run-info.json", Fixture("run-info.json"));
+    Write("run-level3-unverified/evidence/status/level-3.exit", "0");
+    Write("run-level3-unverified/evidence/raw/level-3-agent-simulation.log", unverifiedLog);
+    ReportWriter.WriteAll(unverifiedDir);
+
+    var unverifiedReport = File.ReadAllText(Path.Combine(unverifiedDir, "03-agent-simulation-result.md"));
+    Assert.Contains("**Result: PARTIAL**", unverifiedReport);
+    Assert.Contains("| orphan-root | UNVERIFIED |", unverifiedReport);
+
+    var missingLog = string.Join('\n', fullLog.Split('\n').Where(line => !line.StartsWith("PASS jobhunt-loopback:", StringComparison.Ordinal)));
+    var missingDir = Path.Combine(_root, "run-level3-missing");
+    Write("run-level3-missing/run-info.json", Fixture("run-info.json"));
+    Write("run-level3-missing/evidence/status/level-3.exit", "0");
+    Write("run-level3-missing/evidence/raw/level-3-agent-simulation.log", missingLog);
+    ReportWriter.WriteAll(missingDir);
+
+    var missingReport = File.ReadAllText(Path.Combine(missingDir, "03-agent-simulation-result.md"));
+    Assert.Contains("**Result: PARTIAL**", missingReport);
+    Assert.Contains("| jobhunt-loopback | NOT RUN |", missingReport);
+  }
 }

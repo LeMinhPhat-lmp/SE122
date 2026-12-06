@@ -168,8 +168,9 @@ internal static class RecursionScenarios
       return "orphan root accepted; its audit event carries orphanSuspect, the linked child's does not.";
     }
 
-    run.Step($"audit check skipped (no audit probe): select details from audit_events where task_id = '{orphanId}';");
-    return $"orphan root accepted (not rejected). Verify the hint with: select details from audit_events where task_id = '{orphanId}'; expect orphanSuspect true.";
+    run.Step($"audit check unverified (no audit probe): select details from audit_events where task_id = '{orphanId}';");
+    throw new ScenarioUnverifiedException(
+      $"orphan root accepted, but orphanSuspect audit hint could not be verified (no audit probe). Run against the compose stack or verify with: select details from audit_events where task_id = '{orphanId}';");
 
     static bool Flag(JsonElement? details) =>
       details is { ValueKind: JsonValueKind.Object } root

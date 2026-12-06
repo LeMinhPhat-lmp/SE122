@@ -9,6 +9,13 @@ internal static class AsyncScenarios
   private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
   private const string DemoProfile = "deploy/docker-compose.demo.yml";
 
+  /// <summary>
+  /// Quiet observation window after the second reconnect in <c>caller-offline</c> to prove an acknowledged result is not
+  /// redelivered. <c>GET /tasks/{id}</c> does not expose <c>acknowledged_at</c>, so proving the absence of a push requires
+  /// waiting longer than a normal reconnect redelivery round-trip.
+  /// </summary>
+  internal static readonly TimeSpan RedeliveryQuietPeriod = TimeSpan.FromMilliseconds(1500);
+
   public static IEnumerable<IScenario> All()
   {
     yield return new DelegateScenario("async-ab", "A submits a task to B; the result arrives later and is persisted.", [], AsyncAb);
@@ -79,7 +86,7 @@ internal static class AsyncScenarios
 
     await a.Connection.StopAsync(ct);
     await a.Connection.ReconnectAsync(ct);
-    await Task.Delay(1500, ct);
+    await Task.Delay(run.Context.RedeliveryQuietPeriod, ct);
     int count;
     lock (deliveries)
       count = deliveries.Count(item => item.TaskId == handle.TaskId);

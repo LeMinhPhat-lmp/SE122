@@ -35,13 +35,16 @@ internal static class ScenarioCommand
       if (arguments.Get(key) is { } value)
         parameters[key] = value;
 
+    var composeOptions = DockerComposeChaosOptions.FromEnvironment();
+    var auditProbe = await DockerComposeAuditProbe.TryCreateAsync(composeOptions, cancellationToken);
     var context = new ScenarioContext
     {
       BaseUrl = settings.BaseUrl,
       RegistrationKey = registrationKey,
       Http = http,
       Log = output.WriteLine,
-      Chaos = new DockerComposeChaos(DockerComposeChaosOptions.FromEnvironment()),
+      Chaos = new DockerComposeChaos(composeOptions),
+      AuditProbe = auditProbe,
       Parameters = parameters
     };
     return await ScenarioCli.RunAsync([target], context, output, cancellationToken);
