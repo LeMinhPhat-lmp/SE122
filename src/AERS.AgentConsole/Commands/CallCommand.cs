@@ -19,13 +19,21 @@ internal sealed record CallRequest(
 
 internal static class CallCommand
 {
-  public static async Task<int> RunAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
+  public static async Task<int> RunAsync(
+    ConsoleArguments arguments,
+    ConsoleSettings settings,
+    CancellationToken cancellationToken,
+    HttpClient? httpClient = null,
+    Func<AersAgentConnectionOptions, IHubTransport>? transportFactory = null,
+    ICredentialStore? credentialStore = null,
+    TextWriter? output = null)
   {
     var request = ParseRequest(arguments);
+    var writer = output ?? Console.Out;
 
-    using var session = await CliSession.OpenAsync(settings, arguments, cancellationToken);
+    using var session = await CliSession.OpenAsync(settings, arguments, cancellationToken, httpClient, credentialStore);
     var options = new AersAgentConnectionOptions { HubUrl = new Uri(settings.BaseUrl, "hubs/agent"), ApiKey = session.ApiKey };
-    await using var connection = new AersAgentConnection(session.Http, options);
+    await using var connection = new AersAgentConnection(session.Http, options, transportFactory?.Invoke(options));
     try
     {
       await connection.StartAsync(cancellationToken);
@@ -56,11 +64,11 @@ internal static class CallCommand
       }
 
       target = found.AgentId;
-      Console.WriteLine($"discovered {found.Name} ({target:D}) offering {request.Capability}");
+      writer.WriteLine($"discovered {found.Name} ({target:D}) offering {request.Capability}");
     }
 
     var handle = await connection.SubmitAsync(target, request.Capability, request.Input, request.Parent, cancellationToken);
-    Console.WriteLine($"task {handle.TaskId:D} submitted (status {handle.Status})");
+    writer.WriteLine($"task {handle.TaskId:D} submitted (status {handle.Status})");
     if (request.Async)
       return ExitCodes.Success;
 
@@ -75,11 +83,11 @@ internal static class CallCommand
       return ExitCodes.Failed;
     }
 
-    Console.WriteLine($"status {outcome.Status}");
-    if (outcome.Output is { } output)
-      Console.WriteLine(JsonSerializer.Serialize(output, CliSession.OutputJson));
+    writer.WriteLine($"status {outcome.Status}");
+    if (outcome.Output is { } resultOutput)
+      writer.WriteLine(JsonSerializer.Serialize(resultOutput, CliSession.OutputJson));
     if (outcome.Error is { } error)
-      Console.WriteLine($"error {error.Code}: {error.Message}{(error.Details is { } details ? " " + details.GetRawText() : string.Empty)}");
+      writer.WriteLine($"error {error.Code}: {error.Message}{(error.Details is { } details ? " " + details.GetRawText() : string.Empty)}");
     return outcome.Status == "completed" ? ExitCodes.Success : ExitCodes.Failed;
   }
 

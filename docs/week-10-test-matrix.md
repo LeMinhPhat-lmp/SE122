@@ -19,7 +19,7 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | `IT_W6_*` | Task model, hub, relay (A21, A22, Week 6) | `TaskHubIntegrationTests.cs` | `AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~TaskHubIntegrationTests"` |
 | `IT_W7_*` | Async task, state, redelivery, timeout, disconnect grace (ADR-W7-01…04) | `AsyncIntegrationTests.cs` | same, `~AsyncIntegrationTests` |
 | `IT_W8_*` | Authentication, policy, rate limit, revocation (ADR-W8-01…04) | `SecurityIntegrationTests.cs` | same, `~SecurityIntegrationTests` |
-| `IT_W10_01…04, 20…39` | Reference agents, discovery, rate limit fixtures, `AgentHost` (A70…A81) | `DiscoveryIntegrationTests.cs`, `RateLimiterIntegrationTests.cs`, `AgentHostIntegrationTests.cs`, `ScenarioIntegrationTests.cs` | same, `~IT_W10` |
+| `IT_W10_01…12, 20…39` | Reference agents, discovery, rate limit fixtures, `AgentHost` (A70…A81) | `DiscoveryIntegrationTests.cs`, `RateLimiterIntegrationTests.cs`, `AgentHostIntegrationTests.cs`, `ScenarioIntegrationTests.cs` | same, `~IT_W10` |
 | `IT_W11_*` | Recursive chains, dumb relay (A84, A85, D11-01) | `Recursion/` (task T-07) | same, `~IT_W11`; architecture tests run without Docker |
 | `IT_W12_*` | Instance identity, backplane, liveness, failover (A86…A94) | `MultiInstance/` | same, `~MultiInstance` |
 | Unit | Everything else (no Docker) | `test/AERS.UnitTests`, `tools/EvidenceReport.Tests` | `dotnet test` |
@@ -53,6 +53,14 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | IT_W10_02 | `IT_W10_02_AcknowledgedResultIsNotRedeliveredAfterReconnects` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
 | IT_W10_03 | `IT_W10_03_DeregisteredAgentsHostStopsWithTheRightReason` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
 | IT_W10_04 | `IT_W10_04_HostAnswersATaskAndRejectsNothingItShouldAnswer` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_05 | `IT_W10_05_HostResumesIdentityAfterRestartWithoutSecondRegistration` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_06 | `IT_W10_06_RedeliveredResultAfterReconnectIsAckedAndNotRedeliveredAgain` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_07 | `IT_W10_07_CallerSeesOutcomeBeforeAckIsSent` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_08 | `IT_W10_08_RecommendationHostAnswersTaskEndToEnd` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_09 | `IT_W10_09_CallAsyncReturnsTaskIdBeforeCompletion` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_10 | `IT_W10_10_DeregisteredAgentsHostStopsWithAgentDeregistered` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_11 | `IT_W10_11_RevokedKeyStopsHostWithCredentialRevoked` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
+| IT_W10_12 | `IT_W10_12_InvalidInputAnswersValidationErrorWithoutCallingHandler` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
 | IT_W10_20 | `IT_W10_20_AsyncAb` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | no | not run |
 | IT_W10_21 | `IT_W10_21_CallerOffline` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
 | IT_W10_22 | `IT_W10_22_Timeout` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
