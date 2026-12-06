@@ -51,11 +51,11 @@ Toàn bộ các mục còn lại ở `05-decision-log-v3.md` mục 3B (`D10-01�
 | Mục | Tình trạng |
 |---|---|
 | Load test thật | **Chưa có.** `scale-smoke` chỉ chứng minh phân tải và không mất Task; đo hiệu năng ở Tuần 14 |
-| Render PlantUML | **Chưa thực hiện** (không có PlantUML trong môi trường soạn thảo); 21 diagram (D1–D21) và các diagram của tài liệu khác mới chỉ được kiểm tra cân bằng `@startuml`/`@enduml`. Cần render trước khi đưa vào báo cáo: `plantuml -checkonly docs/design/*.md` hoặc PlantUML server |
+| Render PlantUML | **Đạt kiểm tra cú pháp (`-checkonly`).** Toàn bộ 43 diagram trong 4 tệp thiết kế đã biên dịch thành công qua `plantuml/plantuml` (PlantUML 1.2026.10, mã thoát 0) |
 | `task.invoke` không được gửi lại sau reconnect của target; `task.invoke` đang bay lúc instance chết có thể mất | Giới hạn đã biết, ghi ở Spec 13.5 |
 | Instance crash không để lại dấu ngắt kết nối nên target không quay lại thì Task kết thúc bằng `TASK_TIMEOUT` | Giới hạn đã biết, Spec 13.5 |
 | OP-4 (xoay vòng key, JWT) | Còn mở, ngoài phạm vi MVP |
-| Biên dịch và chạy mã nguồn | Các bài test đơn vị và kiểm tra kiến trúc đã được biên dịch và chạy qua .NET SDK trong đợt khắc phục (xem `docs/week-10-implementation.md`); các bài test tích hợp cần Docker (Testcontainers, Compose, failure drill) và render PlantUML chưa chạy trong môi trường không có Docker/PlantUML |
+| Biên dịch và chạy mã nguồn | Toàn bộ bộ kiểm thử đơn vị (`333/333`), kiểm thử tích hợp Testcontainers (`520/520`), kiểm tra kiến trúc, Compose smoke, failure drill và demo đệ quy đã chạy và đạt trong đợt xác minh (`note/20261206-123103/`; xem `docs/week-10-implementation.md`). Mức 4 giữ trạng thái `PARTIAL` cho T12–T13 do không xuất `AERS_API_LOG` ra tệp |
 | Mã của T-06, T-07, T-08 trong kho | Toàn bộ `deploy/`, `src/AERS.AgentConsole/Demo`, `InstanceHeaderMiddleware`, test `IT_W11_*` (`Demo/` và `Recursion/`) và `ArchitectureTests` đều đã có đầy đủ trong kho và được tham chiếu trong `SE122.slnx` |
 
 ## 5. Kiểm tra sau đồng bộ (`scripts/docs/check-design-docs.sh docs/design`)
@@ -66,4 +66,4 @@ Toàn bộ các mục còn lại ở `05-decision-log-v3.md` mục 3B (`D10-01�
 | Số `@startuml` = `@enduml` trong mọi tệp | Đạt (Design Diagrams: 22; Sequence: 10; Mô tả đề tài: 5; Tổng quan: 6; tổng 43) |
 | Toàn bộ khối JSON parse được | Đạt (35 khối: Spec 33, Mô tả đề tài 2) |
 | Không còn mô tả kho "chưa giao" của Redis là hành vi hiện tại | Đạt (chỉ còn các câu phủ định trong Spec 6.6 và ADR-W7-02) |
-| Render PlantUML thực tế | **Chưa thực hiện** |
+| Kiểm tra cú pháp PlantUML (`plantuml -checkonly`) | Đạt (43/43 diagram biên dịch thành công qua PlantUML 1.2026.10) |

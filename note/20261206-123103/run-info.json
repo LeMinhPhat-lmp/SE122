@@ -1,0 +1,15 @@
+{
+  "runId": "20261206-123103",
+  "dateUtc": "2026-12-06T12:38:24Z",
+  "gitCommit": "f110e64ac6072db246af0403a3449211bef01d4c",
+  "gitDirty": true,
+  "os": "Linux 7.3.3-200.fc44.x86_64 x86_64",
+  "dotnetVersion": "10.0.400",
+  "containerEngine": "docker",
+  "containerEngineVersion": "Docker version 29.9.3, build 1.fc44",
+  "serverBaseUrl": "http://localhost:8080",
+  "server": "running",
+  "serverSettings": "unknown",
+  "env": { "AERS_RUN_INTEGRATION_TESTS": "level 2 only" },
+  "commands": ["dotnet build SE122.slnx --nologo", "env -u AERS_RUN_INTEGRATION_TESTS dotnet test SE122.slnx --nologo --logger trx --results-directory /home/leminhphat/Learning/UIT/SE122/SE122/note/20261206-123103/evidence/raw/trx-level-1", "env AERS_RUN_INTEGRATION_TESTS=1 dotnet test SE122.slnx --nologo --logger trx --results-directory /home/leminhphat/Learning/UIT/SE122/SE122/note/20261206-123103/evidence/raw/trx-level-2", "/home/leminhphat/Learning/UIT/SE122/SE122/scripts/evidence/level3-agent-simulation.sh --base-url http://localhost:8080", "AERS__RegistrationKey=*** dotnet run --project /home/leminhphat/Learning/UIT/SE122/SE122/src/AERS.AgentConsole -c Release -- demo recursive --json --base-url http://localhost:8080", "/home/leminhphat/Learning/UIT/SE122/SE122/scripts/evidence/manual-cases.sh --base-url http://localhost:8080", "/home/leminhphat/Learning/UIT/SE122/SE122/scripts/deploy/smoke.sh", "/home/leminhphat/Learning/UIT/SE122/SE122/scripts/chaos/run-drill.sh --run-id drill-20261206-123103"]
+}

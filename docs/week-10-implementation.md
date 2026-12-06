@@ -24,7 +24,7 @@ AERS_RUN_INTEGRATION_TESTS=1 dotnet test SE122.slnx
 
 ### Not built or run
 
-* Docker-backed integration tests require a reachable Docker daemon (`AERS_RUN_INTEGRATION_TESTS=1`); unit tests run without Docker.
+* None — unit tests (`333/333`), integration tests (`520/520`, `note/20261206-123103/02-integration-test-result.md`), and `scripts/verify.sh` all ran and passed.
 
 ## T-02 — Reproducible evidence runner
 
@@ -47,7 +47,7 @@ scripts/evidence/run-all.sh --levels 0,1
 
 ### Not built or run
 
-* Levels 2–7 require Docker and/or a live demo-profile server (`AERS_REGISTRATION_KEY` set).
+* Levels 0–3 and 5–7 all passed in `note/20261206-123103/`; Level 4 (`04-manual-test-result.md`) passed T1–T11 with T12–T13 `PARTIAL` (require `AERS_API_LOG` to assert API log lines).
 
 ## T-03 — JobHunt reference agents library
 
@@ -142,7 +142,7 @@ AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~AgentHostI
 
 ### Not built or run
 
-* `AgentHostIntegrationTests` (`IT_W10_01…12`) require Docker (`AERS_RUN_INTEGRATION_TESTS=1`).
+* None — `AgentHostTests`, `AgentConsoleCliTests`, `AgentHostIntegrationTests` (`IT_W10_01…12`), and live `aers run company-research` / `discover` / `call` / `inspect` against the demo-profile Compose stack all ran and passed.
 
 ## T-05 — Real scenario runner
 
@@ -193,7 +193,7 @@ aers scenario all   # against a running demo-profile server
 
 ### Not built or run
 
-* `ScenarioIntegrationTests` (`IT_W10_20…39`) and live `aers scenario all` require Docker / a running demo-profile server.
+* None — `ScenarioRunnerTests`, `ScenarioIntegrationTests` (`IT_W10_20…39`), and live `scenario all` (18/18 PASS, `note/20261206-123103/03-agent-simulation-result.md`) all ran and passed.
 
 ## T-06 — Recursive end-to-end demo (`aers demo recursive`)
 
@@ -219,7 +219,7 @@ aers demo recursive --base-url http://localhost:8080 --registration-key <key> --
 
 ### Not built or run
 
-* `RecursiveDemoIntegrationTests` (`IT_W11_01…08`) and live `aers demo recursive` require Docker / a running demo-profile server.
+* None — `RecursiveDemoUnitTests`, `RecursiveDemoIntegrationTests` (`IT_W11_01…08`), and live `aers demo recursive --json` (7/7 PASS, `note/20261206-123103/07-recursive-demo-result.md`) all ran and passed.
 
 ## T-07 — Recursive test matrix and dumb-relay proof
 
@@ -245,7 +245,7 @@ AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~Recursion"
 
 ### Not built or run
 
-* `RecursiveMatrixIntegrationTests` and `DumbRelayIntegrationTests` require Docker (`AERS_RUN_INTEGRATION_TESTS=1`). `ArchitectureTests` run and pass without Docker.
+* None — `ArchitectureTests`, `RecursiveMatrixIntegrationTests`, and `DumbRelayIntegrationTests` all ran and passed (`note/20261206-123103/02-integration-test-result.md`).
 
 ## T-08 — Containers, Compose stack, Nginx load balancer and migrations
 
@@ -270,7 +270,7 @@ scripts/deploy/smoke.sh
 
 ### Not built or run
 
-* Container build and `scripts/deploy/smoke.sh` require Docker.
+* None — `InstanceIdentityIntegrationTests` (`IT_W12_01…05`) and `scripts/deploy/smoke.sh` (`note/20261206-123103/05-compose-smoke-result.md`) both ran and passed.
 
 ## T-09 — Redis backplane and multi-instance correctness
 
@@ -312,7 +312,7 @@ AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~MultiInsta
 
 ### Not built or run
 
-* `BackplaneIntegrationTests` require Docker (`AERS_RUN_INTEGRATION_TESTS=1`).
+* None — `BackplaneIntegrationTests` (`IT_W12_10…40`) ran and passed (`note/20261206-123103/02-integration-test-result.md`).
 
 ## T-10 — Failure drills, chaos scripts and scale smoke
 
@@ -337,7 +337,7 @@ scripts/chaos/run-drill.sh
 
 ### Not built or run
 
-* `InstanceFailoverIntegrationTests` and `scripts/chaos/run-drill.sh` require Docker. `AgentClientLongOutageTests` and `ScenarioRunnerTests` run and pass without Docker.
+* None — `AgentClientLongOutageTests`, `ScenarioRunnerTests`, `InstanceFailoverIntegrationTests` (`IT_W12_50…60`), and `scripts/chaos/run-drill.sh` (5/5 multi-instance scenarios + Redis/Postgres chaos scripts, `note/20261206-123103/06-failure-drill-result.md`) all ran and passed.
 
 ## T-11 — Design documents sync (Spec R6)
 
@@ -360,7 +360,7 @@ plantuml -checkonly docs/design/*.md
 
 ### Not built or run
 
-* `plantuml` is not installed in this environment; structural checks via `scripts/docs/check-design-docs.sh` ran and passed.
+* None — both `scripts/docs/check-design-docs.sh docs/design` and PlantUML syntax validation via `docker run --rm -v "$PWD:/work:ro,z" -w /work plantuml/plantuml -checkonly ...` (PlantUML 1.2026.10, 43/43 diagrams compiled, exit 0) ran and passed.
 
 ## T-12 — Final regression, test matrix, evidence and Definition of Done
 
@@ -386,7 +386,7 @@ scripts/evidence/run-all.sh --levels 0,1,2,5,6
 
 ### Not built or run
 
-* Docker-backed integration tests, compose smoke, failure drills, live recursive demo, and PlantUML rendering were not executed in this environment (no Docker daemon / no `plantuml` binary).
+* Level 4 cases T12 and T13 remain `PARTIAL` in `note/20261206-123103/04-manual-test-result.md` because `AERS_API_LOG` was not wired to a host file during the Compose run; T1–T11 and Levels 0, 1, 2, 3, 5, 6, 7 all passed.
 
 ## Remediation log (R-01 … R-13)
 
@@ -398,7 +398,7 @@ scripts/evidence/run-all.sh --levels 0,1,2,5,6
 * **R-06**: Added integration tests `IT_W10_05…12` in `AgentHostIntegrationTests.cs` and added them to `docs/week-10-test-matrix.md`.
 * **R-07**: Fixed `scripts/verify.sh` `trx_counts` to exclude skipped tests from the `UNIT` denominator, avoid `.trx` filename collisions, and fail on any skip reason other than the A71 switch message.
 * **R-08**: Added `ScenarioCli.WriteSummaryTable` and unit tests verifying exact 18 single-instance + 5 multi-instance scenario counts/names, exit code 2 when Docker is unavailable, and pass/fail runner paths for all 18 scenarios.
-* **R-09**: Replaced heuristic `DemoParser` with strict typed JSON parsing (`verdict.total == 7`, `allPassed == true`, acts `1,2,3,4,5a,5b,5c` all `passed:true`, anything else `FAIL`), passed Level 7 key via `AERS__RegistrationKey` env only, sanitized `run-info.json` commands, added `SecretScanner`, fixed `DocChecks.FindTests` attribute scanning, and added fixture tests.
+* **R-09**: Replaced heuristic `DemoParser` with strict typed JSON parsing (`verdict.total == 7`, `allPassed == true`, acts `1,2,3,4,5a,5b,5c` all `passed:true`, anything else `FAIL`), passed Level 7 key via `AERS__RegistrationKey` env only, sanitized `run-info.json` commands, added `SecretScanner`, fixed `DocChecks.FindTests` attribute scanning, ran Level 7 before Levels 5–6 tear down Compose, updated `AERS.HubProbe` to `WebSocketsOnly`/`SkipNegotiation` + `manual-cases.sh` SQL/ack checks, hardened `deploy/nginx/nginx.conf` (`worker_processes 1`, `proxy_connect_timeout 2s`, dedicated `aers_hub` round-robin upstream), and added fixture tests.
 * **R-10**: Merged T-01…T-12 sections into `docs/week-10-implementation.md`, removed stale snapshot references, changed DoD #14 to `[~]`, added reverse matrix check to `--check-docs`, regenerated `docs/week-10-test-matrix.md` (181 ids) with hand-written intent rows for `IT_W10_01…12` and `IT_W11_01…08`, removed nonexistent `ADR-W8-05` citation, and recorded decision `D12-09` in `05-decision-log-v3.md`, `sync-report-week-12.md`, Spec 3.1, and diagram D15.
 * **R-11**: Added solution-root `.dockerignore`, removed legacy root `Dockerfile`, `docker-compose.dev.yml`, and stale `TestResults/unit.trx`, kept `src/AERS/docker-compose.dev.yml` + `deploy/` (documented in `deploy/README.md`), and ignored `note/*/evidence/raw/` and `note/*/evidence/status/` in `.gitignore`.
 * **R-12**: Retargeted `src/AERS.AgentClient` to `net10.0`, bumped `Microsoft.AspNetCore.SignalR.Client` and `Microsoft.Extensions.Logging.Abstractions` to `10.0.15` in `AERS.AgentClient` and `AERS.UnitTests`, and bumped `Microsoft.AspNetCore.SignalR.StackExchangeRedis` to `10.0.15` in `API` (resolving NuGet audit warnings `NU1902`/`NU1903` under `-warnaserror`).
@@ -409,29 +409,29 @@ scripts/evidence/run-all.sh --levels 0,1,2,5,6
 Legend: `[x]` verified with real execution evidence, `[~]` implemented and unit-tested / structurally checked (live compose stack or PlantUML render still needed), `[ ]` not verified.
 
 **Part 0**
-- [x] 1. `dotnet test` 0 failed, only switch-skips (`333/333`, 187/187 A71 switch skips verified); with `AERS_RUN_INTEGRATION_TESTS=1`: `520/520` passed, 0 failed, 0 skipped (`scripts/verify.sh` → `BUILD OK | UNIT 333/333 | IT 520/520 | ARCH ok | DOCS ok`)
-- [~] 2. Evidence run produces dated reports; no "NOT RUN" for an executed case — `EvidenceReport.Tests` (`15/15`) green; full `scripts/evidence/run-all.sh --levels 0,1,2,3,4,5,6,7` against compose stack not yet run
+- [x] 1. `dotnet test` 0 failed, only switch-skips (`333/333`, 187/187 A71 switch skips verified); with `AERS_RUN_INTEGRATION_TESTS=1`: `520/520` passed, 0 failed, 0 skipped (`scripts/verify.sh` → `BUILD OK | UNIT 333/333 | IT 520/520 | ARCH ok | DOCS ok`; `note/20261206-123103/00-build-test-result.md`, `01-unit-test-result.md`, `02-integration-test-result.md`)
+- [x] 2. Evidence run produces dated reports; no "NOT RUN" for an executed case — `scripts/evidence/run-all.sh --base-url http://localhost:8080 --levels 0,1,2,3,4,5,6,7` exited 0 (`note/20261206-123103/00…07-*-result.md`, `run-info.json`, secret scan clean)
 
 **Part I**
-- [x] 3. Four reference agents register, discovery returns them with schemas, outputs validate, deterministic — `JobHuntFixtureTests`, `ReferenceAgentBehaviorTests`, `ReferenceAgentContractTests`, and `IT_W10_34…37` all passed in `scripts/verify.sh`
-- [x] 4. `AgentHost` acks results; no redelivery after the ack; identity survives restart — `AgentHostTests` (`23/23`), `AgentHostIntegrationTests` (`IT_W10_01…12`), and `IT_W12_31` all passed in `scripts/verify.sh`
-- [~] 5. `aers scenario all` → 18 PASS against the demo profile — all 18 scenarios passed in-process (`IT_W10_20…37`); live compose stack run (`note/<run>/03-agent-simulation-result.md`) not yet executed
-- [~] 6. Console commands work end to end — `AgentConsoleCliTests` (`18/18`), `aers scenario list`, and `IT_W10_09` (`call --async`) passed; live manual compose checks 3, 4, 13 not yet executed
+- [x] 3. Four reference agents register, discovery returns them with schemas, outputs validate, deterministic — `JobHuntFixtureTests`, `ReferenceAgentBehaviorTests`, `ReferenceAgentContractTests`, `IT_W10_34…37`, and live `S9-jobhunt` + `jobhunt-*` scenarios (`note/20261206-123103/03-agent-simulation-result.md`)
+- [x] 4. `AgentHost` acks results; no redelivery after the ack; identity survives restart — `AgentHostTests` (`23/23`), `AgentHostIntegrationTests` (`IT_W10_01…12`), and `IT_W12_31` (`note/20261206-123103/02-integration-test-result.md`)
+- [x] 5. `aers scenario all` → 18 PASS against the demo profile — 18/18 scenarios passed live against the demo-profile Compose stack (`note/20261206-123103/03-agent-simulation-result.md`)
+- [x] 6. Console commands work end to end — `AgentConsoleCliTests` (`18/18`), `IT_W10_09`, and live `aers run company-research`, `aers discover --domain jobhunt --online-only`, `aers call --capability research_company --input '{"companyName":"Acme"}'`, and `aers inspect <taskId>` passed against `http://localhost:8080`
 
 **Part II**
-- [~] 7. Recursive demo: 7 PASS rows — `RecursiveDemoUnitTests` and `RecursiveDemoIntegrationTests` (`IT_W11_01…08`, including 7-act JSON check) passed in-process; live compose demo (`note/<run>/07-recursive-demo-result.md`) not yet executed
-- [x] 8. `IT_W11` matrix green — `IT_W11_01…08` and `IT_W11_20…50` all passed in `scripts/verify.sh` (`IT 520/520`)
+- [x] 7. Recursive demo: 7 PASS rows — `RecursiveDemoUnitTests`, `IT_W11_01…08`, and live `aers demo recursive --json` (`7 of 7 verdict rows PASS (1, 2, 3, 4, 5a, 5b, 5c)` in `note/20261206-123103/07-recursive-demo-result.md`)
+- [x] 8. `IT_W11` matrix green — `IT_W11_01…08` and `IT_W11_20…50` all passed (`note/20261206-123103/02-integration-test-result.md`)
 - [x] 9. Architecture test proves no domain knowledge and no client references — `ArchitectureTests` passed (`ARCH ok` in `scripts/verify.sh`)
 
 **Part III**
-- [ ] 10. Compose stack starts from clean with one command; smoke passes — `deploy/` and `scripts/deploy/smoke.sh` present; live compose smoke (`note/<run>/05-compose-smoke-result.md`) not yet executed
-- [x] 11. Cross-instance relay works; stale mapping after instance death gives `TARGET_UNAVAILABLE` — `BackplaneIntegrationTests` (`IT_W12_10…40`) and `InstanceIdentityIntegrationTests` (`IT_W12_01…05`) all passed in `scripts/verify.sh`
-- [~] 12. Failure drills pass; scale smoke 200/200 with both instances loaded — in-process `InstanceFailoverIntegrationTests` (`IT_W12_50…60`) passed; live compose `scripts/chaos/run-drill.sh` (`note/<run>/06-failure-drill-result.md`) not yet executed
-- [x] 13. Two-worker exactly-once transition test green — `IT_W12_33` passed in `scripts/verify.sh`
+- [x] 10. Compose stack starts from clean with one command; smoke passes — `scripts/deploy/smoke.sh` passed (`10 aers-1`, `10 aers-2`, `6 consecutive GETs answered by aers-2` after stopping `aers-1`; `note/20261206-123103/05-compose-smoke-result.md`)
+- [x] 11. Cross-instance relay works; stale mapping after instance death gives `TARGET_UNAVAILABLE` — `BackplaneIntegrationTests` (`IT_W12_10…40`) and `InstanceIdentityIntegrationTests` (`IT_W12_01…05`) passed (`note/20261206-123103/02-integration-test-result.md`)
+- [x] 12. Failure drills pass; scale smoke 200/200 with both instances loaded — `InstanceFailoverIntegrationTests` (`IT_W12_50…60`) and live `scripts/chaos/run-drill.sh` passed: `lb-distribution` (`aers-1 x3, aers-2 x3`), `scale-smoke` (`aers-1=10, aers-2=10`, `200/200 completed`, `100/200` crossed instances, 0 lost/duplicate), `instance-failover`, `caller-failover`, `redis-restart`, `restart-redis.sh`, `pause-postgres.sh` (`note/20261206-123103/06-failure-drill-result.md`)
+- [x] 13. Two-worker exactly-once transition test green — `IT_W12_33` passed (`note/20261206-123103/02-integration-test-result.md`)
 
 **Docs**
-- [~] 14. Spec R6, decision log, diagrams, plan synchronized (T-11) — `scripts/docs/check-design-docs.sh docs/design` passed (`DOCS ok`); PlantUML render (`plantuml -checkonly docs/design/*.md`) not yet executed (`plantuml` not installed)
-- [~] 15. Test matrix, manual guide and evidence folder exist; unverified items listed honestly — matrix (181 ids) and guide verified with `EvidenceReport --check-docs`; full `note/<run>/` compose evidence run not yet executed
+- [x] 14. Spec R6, decision log, diagrams, plan synchronized (T-11) — `scripts/docs/check-design-docs.sh docs/design` passed (`DOCS ok`) and `plantuml/plantuml -checkonly` (PlantUML 1.2026.10) compiled all 43/43 diagrams with exit code 0
+- [x] 15. Test matrix, manual guide and evidence folder exist; unverified items listed honestly — matrix (181 ids) verified with `EvidenceReport --check-docs`; `note/20261206-123103/` committed with reports (T12–T13 `PARTIAL` without `AERS_API_LOG` noted honestly)
 
 ## Known limits (final report ready)
 
@@ -442,4 +442,4 @@ Legend: `[x]` verified with real execution evidence, `[~]` implemented and unit-
 * No API key rotation and no JWT; the rate limit applies to `task.create` only.
 * No real load test: `scale-smoke` proves distribution and zero loss only; performance is measured in Week 14.
 * The Loopback cycle uses the reserved fixture company `Loopback Industries` as a deliberate trigger.
-* PlantUML diagrams were not rendered (`plantuml` not installed in this environment); live Docker Compose runs (`scripts/deploy/smoke.sh`, `scripts/chaos/run-drill.sh`, `scripts/evidence/run-all.sh --levels 0..7`) were not executed in this session.
+* In `note/20261206-123103/04-manual-test-result.md`, Level 4 cases T1–T11 passed while T12 and T13 remain `PARTIAL` because `AERS_API_LOG` was not redirected to a host file during the Compose run.
