@@ -400,6 +400,7 @@ scripts/evidence/run-all.sh --levels 0,1,2,5,6
 * **R-08**: Added `ScenarioCli.WriteSummaryTable` and unit tests verifying exact 18 single-instance + 5 multi-instance scenario counts/names, exit code 2 when Docker is unavailable, and pass/fail runner paths for all 18 scenarios.
 * **R-09**: Replaced heuristic `DemoParser` with strict typed JSON parsing (`verdict.total == 7`, `allPassed == true`, acts `1,2,3,4,5a,5b,5c` all `passed:true`, anything else `FAIL`), passed Level 7 key via `AERS__RegistrationKey` env only, sanitized `run-info.json` commands, added `SecretScanner`, fixed `DocChecks.FindTests` attribute scanning, and added fixture tests.
 * **R-10**: Merged T-01…T-12 sections into `docs/week-10-implementation.md`, removed stale snapshot references, changed DoD #14 to `[~]`, added reverse matrix check to `--check-docs`, regenerated `docs/week-10-test-matrix.md` (181 ids) with hand-written intent rows for `IT_W10_01…12` and `IT_W11_01…08`, removed nonexistent `ADR-W8-05` citation, and recorded decision `D12-09` in `05-decision-log-v3.md`, `sync-report-week-12.md`, Spec 3.1, and diagram D15.
+* **R-11**: Added solution-root `.dockerignore`, removed legacy root `Dockerfile`, `docker-compose.dev.yml`, and stale `TestResults/unit.trx`, kept `src/AERS/docker-compose.dev.yml` + `deploy/` (documented in `deploy/README.md`), and ignored `note/*/evidence/raw/` and `note/*/evidence/status/` in `.gitignore`.
 
 ## Definition of Done of the Week 10–12 batch
 

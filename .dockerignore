@@ -1,0 +1,8 @@
+**/bin
+**/obj
+.git
+.env*
+note/
+TestResults/
+.aers-agents/
+**/*.user

@@ -59,3 +59,7 @@ TestResult.xml
 nunit-*.xml
 tmp/
 .aers-agents/
+
+# Evidence raw logs (commit summary reports under note/<run>/*.md and run-info.json if desired)
+note/*/evidence/raw/
+note/*/evidence/status/

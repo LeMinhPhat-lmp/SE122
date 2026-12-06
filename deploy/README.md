@@ -130,3 +130,9 @@ requires the balancer to keep serving through `aers-2` within 10 seconds. Exit c
 docker compose -f deploy/docker-compose.yml down -v --remove-orphans
 docker image rm aers/api:local
 ```
+
+## Development compose & Dockerfile layout
+
+* **Server image:** `src/AERS/Dockerfile` (built with solution root context and `.dockerignore`). The legacy root `Dockerfile` (which referenced an obsolete `AERS.Api` path) and root `docker-compose.dev.yml` were removed in R-11.
+* **Local backing services only:** use `src/AERS/docker-compose.dev.yml` (`docker compose -f src/AERS/docker-compose.dev.yml up -d`) when running `API` directly via `dotnet run`.
+* **Full multi-instance stack:** use `deploy/docker-compose.yml` (with optional `-f deploy/docker-compose.demo.yml`).
