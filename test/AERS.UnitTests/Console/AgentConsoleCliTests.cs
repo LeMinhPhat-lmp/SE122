@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text;
+using AERS.AgentClient;
 using AERS.AgentConsole.Cli;
 using AERS.AgentConsole.Commands;
+using AERS.DummyAgent.Core.Scenarios;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -48,6 +50,64 @@ public sealed class AgentConsoleCliTests
     Assert.Equal(ExitCodes.Success, exit);
     Assert.Equal("aers_only_api_key", handler.SeenApiKey);
     Assert.Contains("Company Research", output.ToString(), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Help_ListsEveryCommandAndExitsZero()
+  {
+    using var stdout = new StringWriter();
+    using var stderr = new StringWriter();
+
+    var exit = await ConsoleApp.RunAsync(["--help"], stdout, stderr);
+
+    Assert.Equal(ExitCodes.Success, exit);
+    var text = stdout.ToString();
+    foreach (var command in new[] { "run", "discover", "call", "watch", "inspect", "scenario", "demo recursive" })
+      Assert.Contains(command, text, StringComparison.Ordinal);
+  }
+
+  [Theory]
+  [InlineData(new object[] { new string[] { "run" } })]
+  [InlineData(new object[] { new string[] { "discover", "unexpected-positional" } })]
+  [InlineData(new object[] { new string[] { "call" } })]
+  [InlineData(new object[] { new string[] { "watch" } })]
+  [InlineData(new object[] { new string[] { "inspect" } })]
+  [InlineData(new object[] { new string[] { "scenario" } })]
+  [InlineData(new object[] { new string[] { "demo" } })]
+  [InlineData(new object[] { new string[] { "demo", "recursive", "--base-url", "not-a-uri" } })]
+  public async Task MissingOrInvalidRequiredArgument_ReturnsExitCode2(string[] args)
+  {
+    using var stdout = new StringWriter();
+    using var stderr = new StringWriter();
+
+    var exit = await ConsoleApp.RunAsync(args, stdout, stderr);
+
+    Assert.Equal(ExitCodes.Usage, exit);
+    Assert.DoesNotContain("not part of this build", stderr.ToString(), StringComparison.OrdinalIgnoreCase);
+  }
+
+  [Fact]
+  public async Task ScenarioList_PrintsAllCatalogNamesAndExitsZero()
+  {
+    using var stdout = new StringWriter();
+    using var stderr = new StringWriter();
+
+    var exit = await ConsoleApp.RunAsync(["scenario", "list"], stdout, stderr);
+
+    Assert.Equal(ExitCodes.Success, exit);
+    var output = stdout.ToString();
+    foreach (var scenario in ScenarioCatalog.All.Concat(ScenarioCatalog.MultiInstance))
+      Assert.Contains(scenario.Name, output, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void MapException_MapsServerUnreachableAndUnauthorizedToExitCode3()
+  {
+    using var err = new StringWriter();
+    Assert.Equal(ExitCodes.Unreachable, ConsoleApp.MapException(new ServerUnreachableException("down", new IOException()), err));
+    Assert.Equal(ExitCodes.Unreachable, ConsoleApp.MapException(new AersApiException(401, "UNAUTHORIZED", "bad key"), err));
+    Assert.Equal(ExitCodes.Unreachable, ConsoleApp.MapException(new HttpRequestException("refused"), err));
+    Assert.Equal(ExitCodes.Failed, ConsoleApp.MapException(new AersApiException(500, "INTERNAL_ERROR", "boom"), err));
   }
 
   private sealed class StubDiscoverHandler : HttpMessageHandler
