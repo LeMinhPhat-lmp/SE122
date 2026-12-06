@@ -1,10 +1,59 @@
-# Week 10 implementation notes
+# Week 10–12 implementation notes (T-01 … T-12)
+
+## T-01 — Test baseline repair
+
+### What was built
+
+* Shared integration fixture helper `test/AERS.UnitTests/Harness/TestAgents.cs` (`RegisterAsync`, `RegisterWithAsync`, `UniqueDomain`) producing valid `AgentCardSubmission` payloads with non-empty capabilities (resolves F2, decision A70).
+* Single integration switch `AERS_RUN_INTEGRATION_TESTS=1` enforced by `[DockerFact]` (`test/AERS.UnitTests/Harness/DockerFactAttribute.cs`) with the exact skip reason `Set AERS_RUN_INTEGRATION_TESTS=1 to run Docker-backed tests.` (decision A71).
+* Implemented all 30 `AsyncIntegrationTests` (`IT_W7_01…30`) and 30 `SecurityIntegrationTests` (`IT_W8_01…30`), removing all placeholder skips (resolves F3).
+* Removed the duplicate `IRateLimiter` registration in `src/AERS/Infrastructure/Extensions/DependencyInjection.cs` and retargeted `AERS.DummyAgent` and `AERS.DummyAgent.Core` to `net10.0` (F6).
+
+### Differences found / assumptions
+
+* `AERS.AgentClient` initially remained on `net8.0` after T-01 (tracked in remediation R-12).
+* Integration fixtures override timeout/grace/depth/rate-limit settings to small values (`DefaultTaskTimeoutSeconds=2`, `TimeoutScanIntervalSeconds=1`, `TargetDisconnectGraceSeconds=2`, `MaxRecursionDepth=3`, `RateLimit=5/5s`) so tests never wait for production defaults.
+
+### How to verify
+
+```bash
+dotnet build SE122.slnx -warnaserror
+dotnet test SE122.slnx
+AERS_RUN_INTEGRATION_TESTS=1 dotnet test SE122.slnx
+```
+
+### Not built or run
+
+* Docker-backed integration tests require a reachable Docker daemon (`AERS_RUN_INTEGRATION_TESTS=1`); unit tests run without Docker.
+
+## T-02 — Reproducible evidence runner
+
+### What was built
+
+* `scripts/evidence/run-all.sh`, `common.sh`, `level3-agent-simulation.sh`, `manual-cases.sh`: runs levels 0–4 (later extended to 0–7 in T-12) into a dated folder `note/<yyyyMMdd-HHmmss>/` containing `run-info.json`, `evidence/raw/*.log`, `evidence/status/level-*.exit|blocked`, and normalized markdown reports `00…07-*-result.md` (decision A72).
+* `tools/EvidenceReport` and `tools/EvidenceReport.Tests`: parses build logs, VSTest `.trx` files, `SCENARIO`/`CASE`/`STEP` markers, and the recursive demo JSON output; enforces secret redaction via `SecretScanner` and consistency checks via `DocChecks`.
+
+### Differences found / assumptions
+
+* `run-all.sh` passes the registration key to Level 7 via `AERS__RegistrationKey` in the child environment only and replaces any key occurrences in `run-info.json` with `***` (hardened in R-09).
+* A level is marked `PASS` only when direct log evidence exists; missing prerequisites produce `BLOCKED` with the exact reproduction command.
+
+### How to verify
+
+```bash
+dotnet test tools/EvidenceReport.Tests/EvidenceReport.Tests.csproj
+scripts/evidence/run-all.sh --levels 0,1
+```
+
+### Not built or run
+
+* Levels 2–7 require Docker and/or a live demo-profile server (`AERS_REGISTRATION_KEY` set).
 
 ## T-03 — JobHunt reference agents library
 
 ### What was built
 
-`src/AERS.ReferenceAgents` (net10.0, references only `AERS.AgentClient`) with four deterministic agents:
+`src/AERS.ReferenceAgents` (`net10.0`, references only `AERS.AgentClient`) with four deterministic agents:
 
 | Key | Capability | Behavior |
 |---|---|---|
@@ -28,12 +77,11 @@ Cards are the files under `agents/jobhunt/` embedded as resources; fixtures are 
 
 ### Assumptions / contract conflict resolved
 
-* A78 says a failed enrichment child is tolerated, while A82/T-05/T-06 require the Loopback cycle to reach the root as `UPSTREAM_FAILED`. Resolution: Job Search tolerates ordinary enrichment failures (timeout, unavailable, validation, thrown exceptions) but **never swallows a protection rejection**: `CYCLE_DETECTED`, `DEPTH_EXCEEDED`, or `UPSTREAM_FAILED` whose `childCode` is one of those.
+* A78 says a failed enrichment child is tolerated, while A82/T-05/T-06 require the Loopback cycle to reach the root as `UPSTREAM_FAILED`. Resolution (D10-09): Job Search tolerates ordinary enrichment failures (timeout, unavailable, validation, thrown exceptions) but **never swallows a protection rejection**: `CYCLE_DETECTED`, `DEPTH_EXCEEDED`, or `UPSTREAM_FAILED` whose `childCode` is one of those.
 * Recommendation reads job tags and company rating from the shared fixtures by `jobId`/name (the card output of Job Search has no tags or ratings).
-* `childTaskId` in `UPSTREAM_FAILED.details`: `AgentCallContext.CallChild` returns only a `TaskOutcome`, so the host's `CallChild` implementation (T-04/T-06) must call `TraceCollector.NoteChildTask(parentTaskId, capability, childTaskId)` (`null` when rejected). Without a trace the value is `null`.
-* Client-side error codes: `CAPABILITY_NOT_FOUND` (discovery found nobody; this code is produced by the agent, not by the server), `CHILD_CALL_FAILED` (unexpected exception from `CallChild`).
+* `childTaskId` in `UPSTREAM_FAILED.details`: `AgentCallContext.CallChild` returns only a `TaskOutcome`, so the host's `CallChild` implementation calls `TraceCollector.NoteChildTask(parentTaskId, capability, childTaskId)` (`null` when rejected). Without a trace the value is `null`.
+* Client-side error codes: `CAPABILITY_NOT_FOUND` (discovery found nobody; produced by the agent, not the server), `CHILD_CALL_FAILED` (unexpected exception from `CallChild`).
 * Capability lookups are cached per handler (one host); on `AGENT_NOT_FOUND`/`TARGET_UNAVAILABLE` the cache entry is refreshed and the call is retried once only when discovery returns a different agent.
-* `AERS.AgentClient` and `AERS.DummyAgent.Core` still target net8.0 in the supplied repository (T-01 only retargets `AERS.DummyAgent`); net10.0 projects can reference them.
 
 ### How to verify
 
@@ -42,92 +90,218 @@ dotnet build SE122.slnx
 dotnet test --filter "FullyQualifiedName~AERS.UnitTests.JobHunt|FullyQualifiedName~ReferenceAgentContractTests"
 ```
 
-Tests run in-process (`InProcessMesh` emulates ancestor chains, depth limit and child task ids); no server or Docker needed.
+### Not built or run
 
-## T-06 — Recursive end-to-end demo (`aers demo recursive`)
+* None for unit tests (all run in-process via `InProcessMesh`).
 
-### Differences found first (existing code vs. what T-06 assumes)
+## T-04 — AgentHost, acknowledgements and console client (`aers`)
 
-| Assumed by T-06 | Found in the repository | What T-06 did |
-|---|---|---|
-| `AgentHost` (T-04) | Missing | Added the subset T-06 needs in `AERS.AgentClient/Hosting` with the frozen signatures of contract 1.8 (`StartAsync`, `StopAsync`, `Running`, `StopReason`, `AgentId`, `Connection`, `Client`): register-or-resume, hub, handlers registered before start, heartbeat loop with stop reasons (401 credential revoked, 404 agent deregistered), drain on stop, optional deregistration. Added `HttpClient` and `TransportFactory` options so tests can run in-process. **Not included (stays in T-04):** `task.ack`, local input validation, `GetServerInstanceAsync`/`Whoami`. |
-| `src/AERS.AgentConsole` (T-04) | Missing | Added the project (assembly `aers`) with only `demo recursive`. Other commands exit 2 with a message. |
-| Server probe "as in T-05" | Missing | Own probe in the demo (see below). |
-| `CallChild` publishing child ids (A83) | Not implemented anywhere | Implemented in `Demo/AgentFactory.cs` for reference agents and Dummy chain agents (`NoteChildTask`, `null` when rejected). |
+### What was built
 
-### How it works
+* `src/AERS.AgentClient/Hosting/AgentHost.cs`, `AgentHostOptions.cs`, `InputSchemaValidator.cs`: reusable lifecycle (register-or-resume via `ICredentialStore`, hub connect with auto-reconnect and `WebSocketsOnly` default, local JSON Schema Draft 2020-12 input validation returning `failed`/`VALIDATION_ERROR` before invoking the handler, heartbeat loop surviving transient `TaskCanceledException`/`TimeoutException`/`HttpRequestException` and stopping on 401 `"credential revoked"` or 404 `"agent deregistered"`, graceful drain on stop without deregistering unless `DeregisterOnStop=true`).
+* `AersAgentConnection`: sends `task.ack` automatically (`AutoAcknowledge=true`) **after** `TaskHandle.Completion` resolves; re-acks duplicates after reconnect so redelivery storms stop (closes F5 / D-ACK); implements `GetServerInstanceAsync` (`Whoami`).
+* `src/AERS.AgentConsole` (assembly `aers`, unified CLI in `Cli/` and `Commands/`): dispatches `run`, `discover`, `call`, `watch`, `inspect`, `scenario`, `demo recursive`. Configuration order: `appsettings.json` → environment (`AERS__BaseUrl`, `AERS__RegistrationKey`, `AERS__ApiKey`, `AERS__Domain`) → flags (`--base-url`, alias `--url`). Exit codes per A80: 0 success/PASS, 1 task failed or scenario FAIL, 2 usage/config error, 3 server unreachable or auth failure.
 
-* `Demo/AgentFactory.cs` hosts every agent in this process through `AgentHost`, with its own credential kept in memory only. Reference agents get an `AgentCallContext` whose `CallChild` submits through the agent's own hub connection and whose `FindAgentByCapability` uses discovery (own domain, online only, excluding itself). Dummy agents (acts 5) are wrapped so their invocations reach the same `TraceCollector`.
-* `Demo/RecursiveDemoRunner.cs` runs the acts. Each act prints its expectation, runs, asserts, and prints PASS/FAIL. Acts 1–4 share one cast (four reference agents plus a `caller`, domain `jobhunt` or `--domain`); acts 5a/5b/5c use fresh Dummy agents in a unique domain. Every `await using` set deregisters its agents.
-* The task tree and timeline are built from the trace only (`TraceTreeBuilder`, `TimelineBuilder`); no server endpoint was added. Orphan invocations go under a synthetic root and are flagged; rejected children appear as `x <capability> rejected <CODE> (no task)`.
-* Act 4 also follows `details.childTaskId` through `GET /tasks/{id}` (using the client of whichever hosted agent takes part in the task) down to the level whose `childTaskId` is `null` and `childCode` is `CYCLE_DETECTED`.
-* **Profile guard (exit 2).** Before acts 3–5 the demo runs a throwaway chain of six Dummy agents and reads `details.maxDepth` from the `DEPTH_EXCEEDED` rejection; it refuses a depth outside 3..4. In acts 5b/5c a root task that does not end within `--max-wait` (default 25 s) also means "not the demo profile" and gives exit 2 with the settings to apply.
-* Exit codes: 0 all acts PASS, 1 an act failed, 2 usage/profile, 3 server unreachable or authentication failure.
+### Command cheat sheet and example outputs
 
-### Decisions and assumptions
+```bash
+# Host a reference agent (resumes credential in ./.aers-agents/)
+aers run company-research --agent-key cr-manual --base-url http://localhost:8080 --registration-key "$AERS__RegistrationKey"
+# [Company Research] running in domain jobhunt; press Ctrl+C to stop
 
-* "Child ends no later than parent" (5b) compares `completedAt` with a 1.5 s tolerance because the worker may expire both tasks in the same tick.
-* 5c uses `caller -> chain -> dropping agent`; the dropping agent is the middle of the three agents.
-* Ack is not part of this build, so redelivery after reconnect is unchanged until T-04.
+# Discover online agents (works with --api-key / AERS__ApiKey alone)
+aers discover --domain jobhunt --online-only --json
+# { "agents": [ { "name": "Company Research", "domain": "jobhunt", ... } ], "nextCursor": null }
+
+# Call a capability synchronously or asynchronously
+aers call --capability research_company --input '{"companyName":"Acme"}' --wait 15
+# discovered Company Research (<uuid>) offering research_company
+# task <taskId> submitted (status working)
+# status completed
+# { "companyName": "Acme", "industry": "...", "sizeBand": "...", "summary": "...", "rating": 4.4 }
+
+aers call --capability recommend_jobs --input-file payload.json --async
+# task <taskId> submitted (status working)
+
+# Watch or inspect a task (use --follow to walk UPSTREAM_FAILED.details.childTaskId)
+aers watch <taskId> --timeout 60
+aers inspect <taskId> --follow --agent-key cr-manual
+```
+
+### Differences found / assumptions
+
+* Against the real server, `DELETE /agents/{id}` revokes credentials and sets `DeletedAt` atomically, so `ApiKeyAuthenticationHandler` returns `401` (`"credential revoked"`) before `AgentRegistryService.HeartbeatAsync` can return `404`. `IT_W10_10` verifies both the real `DELETE` and the host's `404` (`"agent deregistered"`) stop path; `IT_W10_11` verifies direct credential revocation (`401` -> `"credential revoked"`).
+* Local schema validation in `AgentHost` (`IT_W10_12`) is exercised over the real hub by resuming an identity whose registered schema is open with a stricter local card schema.
 
 ### How to verify
 
 ```bash
-dotnet build SE122.slnx
-dotnet test --filter "FullyQualifiedName~RecursiveDemoUnitTests"
-AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~RecursiveDemoIntegrationTests"
-dotnet run --project src/AERS.AgentConsole -- demo recursive --base-url http://localhost:8080 --registration-key <key>
+dotnet test --filter "FullyQualifiedName~AgentHostTests|FullyQualifiedName~AgentConsoleCliTests"
+AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~AgentHostIntegrationTests"
 ```
 
+### Not built or run
+
+* `AgentHostIntegrationTests` (`IT_W10_01…12`) require Docker (`AERS_RUN_INTEGRATION_TESTS=1`).
+
+## T-05 — Real scenario runner
+
+### What was built
+
+* `src/AERS.DummyAgent.Core/Scenarios/`: `ScenarioRunner`, `ScenarioCli`, `ScenarioCatalog`, `ScenarioRun`, `AsyncScenarios`, `RecursionScenarios`, `PolicyScenarios`, `JobHuntScenarios`, and `MultiInstanceScenarios`. `RunDry` was removed (decision A81).
+* Reachable from both `aers scenario <name|list|all|multi>` and `dummy-agent scenario <name|list|all|multi>`.
+* Exit codes: `0` all passed, `1` any scenario failed, `2` usage error or compose/Docker unavailable for a `RequiresCompose=true` scenario (`SKIP`, never `PASS`).
+* `aers scenario all` prints one `PASS`/`FAIL`/`SKIP` line per scenario followed by a formatted summary table.
+
+### Scenario table (`ScenarioCatalog.All` — 18 scenarios)
+
+| # | Name | Group | What it verifies |
+|---|---|---|---|
+| 1 | `async-ab` | Async (W7) | A submits to B; result arrives asynchronously and persists |
+| 2 | `caller-offline` | Async (W7) | Offline caller receives redelivered result once and acks it |
+| 3 | `timeout` | Async (W7) | Silent target expires with `TASK_TIMEOUT` |
+| 4 | `target-reconnect` | Async (W7) | Target drops and returns within grace, still completes |
+| 5 | `target-vanishes` | Async (W7) | Target never returns → `TARGET_UNAVAILABLE`, retryable |
+| 6 | `child-deadline` | Async (W7) | Child deadline never exceeds parent deadline |
+| 7 | `chain-abc` | Recursion (W6) | A→B→C parent/root/depth linkage |
+| 8 | `cycle` | Policy (W8) | C calls back to A → `CYCLE_DETECTED` |
+| 9 | `self-call` | Policy (W8) | A calls A → `CYCLE_DETECTED` |
+| 10 | `depth` | Policy (W8) | Probing hits `DEPTH_EXCEEDED` at server limit |
+| 11 | `rate-limit` | Policy (W8) | Burst hits `RATE_LIMITED` and recovers in next window |
+| 12 | `cross-domain` | Policy (W8) | Cross-domain call/read rejected `DOMAIN_FORBIDDEN` |
+| 13 | `revoked-key` | Policy (W8) | Deregistration revokes key, aborts hub, stops host |
+| 14 | `orphan-root` | Policy (W8) | Busy target starting root task gets `orphanSuspect` audit hint |
+| 15 | `jobhunt-register` | JobHunt (W10) | Four cards register and discover with exact schemas |
+| 16 | `jobhunt-search` | JobHunt (W10) | `search_jobs` schema-valid, deterministic, enriched |
+| 17 | `jobhunt-recommend` | JobHunt (W10) | `recommend_jobs` parallel fan-out, schema-valid, deterministic |
+| 18 | `jobhunt-loopback` | JobHunt (W10) | `Loopback Industries` cycle propagates as `UPSTREAM_FAILED` |
+
+Week 12 multi-instance catalog (`ScenarioCatalog.MultiInstance` — 5 scenarios, `aers scenario multi`): `lb-distribution`, `scale-smoke`, `instance-failover`, `caller-failover`, `redis-restart`.
+
+### Differences found / assumptions
+
+* `aers scenario list` works offline without requiring `AERS__RegistrationKey`.
+
+### How to verify
+
+```bash
+dotnet test --filter "FullyQualifiedName~ScenarioRunnerTests"
+dotnet run --project src/AERS.AgentConsole -- scenario list
+AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~ScenarioIntegrationTests"
+aers scenario all   # against a running demo-profile server
+```
+
+### Not built or run
+
+* `ScenarioIntegrationTests` (`IT_W10_20…39`) and live `aers scenario all` require Docker / a running demo-profile server.
+
+## T-06 — Recursive end-to-end demo (`aers demo recursive`)
+
+### What was built
+
+* `src/AERS.AgentConsole/Demo/`: `RecursiveDemoCommand`, `RecursiveDemoRunner`, `AgentFactory`, `DemoRenderer`, `TraceTreeBuilder`, `TimelineBuilder`, `DemoModels`, `UpstreamDetails`.
+* Runs 7 verdict rows across 5 labelled acts (`1`, `2`, `3`, `4`, `5a`, `5b`, `5c`), emitting either colored text (timeline + client-side ASCII task tree + verdict table) or typed JSON (`--json`).
+* Profile guard probes `details.maxDepth` before acts 3–5 and exits 2 if the server is not configured with the demo profile.
+
+### Differences found / assumptions
+
+* "Child ends no later than parent" (act 5b) compares `completedAt` with a 1.5 s tolerance because the timeout worker may expire both tasks in the same scan tick.
+* Act 5c uses `caller → chain → dropping agent`; the dropping agent is the middle of the three agents.
+* `AgentHost` now sends `task.ack` (T-04 merged), so results are acknowledged during the demo.
+
+### How to verify
+
+```bash
+dotnet test --filter "FullyQualifiedName~RecursiveDemoUnitTests"
+AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~RecursiveDemoIntegrationTests"
+aers demo recursive --base-url http://localhost:8080 --registration-key <key> --json
+```
+
+### Not built or run
+
+* `RecursiveDemoIntegrationTests` (`IT_W11_01…08`) and live `aers demo recursive` require Docker / a running demo-profile server.
+
+## T-07 — Recursive test matrix and dumb-relay proof
+
+### What was built
+
+* **Recursive integration matrix** (`test/AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs`, `ChainHarness.cs`, `IT_W11_20…45`): verifies chains of length 2–4, parallel fan-out concurrency and independent completion, cycle detection (`A→A`, `A→B→A`, `A→B→C→A`, `A→B→C→B`, `A→B→B`), non-cycles (diamond/sequential reuse), exact depth boundary (`MaxRecursionDepth=3` allowed vs depth 4 rejected), `UPSTREAM_FAILED` propagation and enrichment fault tolerance vs protection rejections, deep timeout monotonicity, mid-chain reconnect within grace, root caller redelivery + ack, and fan-out rate limiting.
+* **Dumb-relay runtime proof** (`test/AERS.UnitTests/Recursion/DumbRelayIntegrationTests.cs`, `IT_W11_50`): asserts only the 5 baseline audit event types appear, every `task.created` names an agent that received the parent `task.invoke`, and total task rows match the client trace.
+* **Architecture tests** (`test/AERS.UnitTests/Recursion/ArchitectureTests.cs`, always run without Docker):
+  1. `ServerHasNoDomainKnowledge`: scans source files and compiled assemblies of `Domain`, `Application`, `Infrastructure`, and `API` for forbidden domain terms (`jobhunt`, `job_search`, `analyze_cv`, `research_company`, `recommend_jobs`, `search_jobs`) outside the A84 allow-list (`appsettings*.json`, `docs/`).
+  2. `ServerProjectsDoNotReferenceClients`: verifies none of the four server projects reference `AERS.ReferenceAgents`, `AERS.DummyAgent*`, or `AERS.AgentClient`.
+* Full test inventory and hand-written intent rows live in `docs/week-10-test-matrix.md`.
+
+### Differences found / assumptions
+
+* `"TargetDomain": "jobhunt"` in `appsettings.Development.json` is explicitly permitted by contract A84's allow-list.
+
+### How to verify
+
+```bash
+dotnet test --filter "FullyQualifiedName~ArchitectureTests"
+AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~Recursion"
+```
+
+### Not built or run
+
+* `RecursiveMatrixIntegrationTests` and `DumbRelayIntegrationTests` require Docker (`AERS_RUN_INTEGRATION_TESTS=1`). `ArchitectureTests` run and pass without Docker.
+
+## T-08 — Containers, Compose stack, Nginx load balancer and migrations
+
+### What was built
+
+* `src/AERS/Dockerfile`: multi-stage build (`mcr.microsoft.com/dotnet/sdk:10.0` → `aspnet:10.0`), non-root user (`USER $APP_UID`), `ASPNETCORE_URLS=http://+:8080`, `HEALTHCHECK` against `GET /health` using Debian's built-in bash `/dev/tcp/127.0.0.1/8080` (since the `aspnet:10.0` runtime image ships neither `curl` nor `wget`) checking for HTTP `200`.
+* `.dockerignore` at the solution root (added in R-11 per A86) excluding `**/bin`, `**/obj`, `.git`, `.env*`, `note/`, `TestResults/`, `.aers-agents/`, `**/*.user`.
+* `deploy/docker-compose.yml`, `deploy/docker-compose.demo.yml` (A91 demo profile overrides), `deploy/nginx/nginx.conf` (round-robin upstream across `aers-1:8080` and `aers-2:8080`, WebSocket `Upgrade`/`Connection` forwarding, no sticky sessions), `deploy/.env.example`, `deploy/README.md`, and `scripts/deploy/smoke.sh`.
+* One-shot `migrator` service runs `dotnet API.dll --migrate-only` (A87); `aers-1` and `aers-2` start only after `migrator` exits `0`.
+* Server identity (A88): `InstanceHeaderMiddleware` emits `X-Aers-Instance: <id>` on every HTTP response when `Aers:Instance:ExposeHeader=true`; `GET /health` returns `{ "status": "ok", "instance": "<id>" }`; `AgentHub.Whoami()` returns `{ instanceId, connectionId }`. Covered by `InstanceIdentityIntegrationTests` (`IT_W12_01…05`).
+
+### Differences found / assumptions
+
+* Legacy root `Dockerfile` and `docker-compose.dev.yml` were reconciled in R-11 so `src/AERS/Dockerfile` and `deploy/` are the single source of truth (documented in `deploy/README.md`).
+
+### How to verify
+
+```bash
+AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~InstanceIdentityIntegrationTests"
+scripts/deploy/smoke.sh
+```
+
+### Not built or run
+
+* Container build and `scripts/deploy/smoke.sh` require Docker.
+
 ## T-09 — Redis backplane and multi-instance correctness
-
-### Differences found first (supplied repository vs. what T-09 assumes)
-
-| Assumed | Found | What was done |
-|---|---|---|
-| T-08 server side applied | `InstanceHeaderMiddleware`, the compose files and the T-08 tests are present, but `Program.cs` did not register the middleware or handle `--migrate-only`, `AgentHub` had no `Whoami`, `/health` had no `instance`, `InstanceOptions` had only `Id` (the middleware referenced a missing `ExposeHeader`, so the API project did not compile) | Added the missing pieces (A87, A88) together with T-09 |
-| Whole `AERS.AgentClient`/`AgentHost` of T-04 | `Hosting/AgentHost.cs` and `AgentHostOptions.cs` are the older subset (class options, no `InvocationObserver`/`TimeProvider`, no local input validation) while callers and tests use the full version | **Not touched** (outside T-09/T-10). Build errors in that area are pre-existing |
 
 ### Audit: what assumed a single instance
 
 | Place | Verdict |
 |---|---|
-| `LiveConnectionTracker` | Instance-local by design: it only aborts connections held here. Revocation reaches the right instance through Redis pub/sub. OK; `Snapshot()` added for the shutdown |
-| Startup purge | OK (fixed ids); also needed for mappings of a previous run |
-| `ConnectionTerminationSubscriber` | OK: every instance subscribes, the holder aborts (test IT_W12_32) |
-| `RedisDisconnectTracker` / disconnect grace | OK: Redis sorted set shared by all instances; the worker on any instance may process it |
-| `TaskTimeoutWorker` | OK: every instance scans, each transition is a PostgreSQL compare-and-set; the loser does not push (test IT_W12_33) |
-| Redelivery trigger (`OnConnectedAsync`) | OK: runs on the accepting instance, reads PostgreSQL (tests IT_W12_30/31) |
-| `RedisRateLimiter` | OK: Redis counter shared (IT_W12_34) |
-| `SignalRMessageRelay` | **Needed change**: without a backplane a message for a connection held elsewhere is silently dropped. Fixed with the backplane (A89); documented limit below |
-| `RedisConnectionRegistry.ResolveAsync` | **Needed change**: a mapping of a dead instance made the relay send into the void. Fixed with liveness (A90) |
-| Connection mappings after Redis lost its data | **Bug found**: connections survive, mappings do not, nothing makes the agent reconnect. Fixed by a mapping repair in the liveness worker (test IT_W12_35) |
-| Graceful stop | **Needed change**: the old code left mappings until the next start. Fixed (A90) |
+| `LiveConnectionTracker` | Instance-local by design: aborts connections held locally; revocation reaches the right instance via Redis pub/sub (`Snapshot()` added for graceful shutdown) |
+| Startup purge | OK (fixed instance ids `aers-1`/`aers-2`) |
+| `ConnectionTerminationSubscriber` | OK: every instance subscribes, holder aborts (`IT_W12_32`) |
+| `RedisDisconnectTracker` / disconnect grace | OK: Redis sorted set shared by all instances |
+| `TaskTimeoutWorker` | OK: every instance scans, compare-and-set in PostgreSQL guarantees once-only transition (`IT_W12_33`) |
+| Redelivery trigger (`OnConnectedAsync`) | OK: runs on accepting instance, reads PostgreSQL (`IT_W12_30/31`) |
+| `RedisRateLimiter` | OK: shared Redis counter (`IT_W12_34`) |
+| `SignalRMessageRelay` | Enabled SignalR Redis backplane (`A89`) so cross-instance `Clients.Client(conn)` delivers reliably |
+| `RedisConnectionRegistry.ResolveAsync` | Checks `IInstanceLiveness.IsAliveAsync` and lazily removes dead-instance mappings (`A90`) |
+| Connection mappings after Redis restart | `InstanceLivenessWorker` repairs missing mappings of live connections (`IT_W12_35`) |
+| Graceful stop | Removes alive key, releases local mappings with disconnect marks, then drains (`A90`) |
 
 ### What was built
 
-* `Aers:Redis:UseBackplane` (default true). `AddApiRealtime(IConfiguration)` calls `AddStackExchangeRedis` and configures the backplane from the `Aers:Redis` connection string with channel prefix `{KeyPrefix}signalr` and `AbortOnConnectFail=false`. Package `Microsoft.AspNetCore.SignalR.StackExchangeRedis` 10.0.11 (same version line as `Microsoft.AspNetCore.OpenApi`). The flag is read while services are registered.
-* `InstanceOptions` extended (`ExposeHeader`, `LivenessIntervalSeconds`, `LivenessTtlSeconds`, `GracefulShutdownCleanup`) with `InstanceOptionsValidator` (values at least 1, TTL greater than interval, validated on start).
-* `IInstanceLiveness` (Application) and `RedisInstanceLiveness` (key `{prefix}instance:{id}:alive`, TTL).
-* `RedisConnectionRegistry.ResolveAsync` returns `null` for a mapping whose instance has no alive key and removes it with the existing compare-and-delete on the connection id, so the mapping of a live instance is never touched.
-* `InstanceLivenessWorker` (API): writes the first key in `StartAsync` (the web server starts after hosted services, so no connection binds before its instance is alive), refreshes every interval, and repairs missing mappings of its live connections (never overwrites a mapping naming another connection).
-* Graceful stop: on `ApplicationStopping` (fires before the server drains) the worker deletes the alive key, releases each local mapping with compare-and-delete **and records the disconnect mark** (so the grace logic of ADR-W7-03 still applies: a target that reconnects elsewhere clears it, one that never returns fails `TARGET_UNAVAILABLE` after the grace), then `PurgeInstanceAsync`. `HostOptions.ShutdownTimeout` is 15 s. `GracefulShutdownCleanup=false` skips this and makes a stop look like a crash (used by tests/drills).
+* `Aers:Redis:UseBackplane` (default `true`): `AddApiRealtime` wires `AddStackExchangeRedis` with channel prefix `{KeyPrefix}signalr` and `AbortOnConnectFail=false`.
+* `InstanceOptions` (`ExposeHeader`, `LivenessIntervalSeconds`, `LivenessTtlSeconds`, `GracefulShutdownCleanup`) validated on start (`TTL > interval`).
+* `IInstanceLiveness` (`Application`) and `RedisInstanceLiveness` (`Infrastructure`, key `{prefix}instance:{id}:alive`).
+* `InstanceLivenessWorker` (`API`): writes initial alive key in `StartAsync`, refreshes every interval, repairs missing mappings after Redis restart, and cleans up gracefully on `ApplicationStopping`.
+* Tests: `test/AERS.UnitTests/MultiInstance/BackplaneIntegrationTests.cs` (`IT_W12_10…40`).
 
-### Sequences
+### Differences found / assumptions
 
-* **Cross-instance task.** A (instance 1) `task.create` → registry resolves B → mapping `{conn, aers-2}`, alive key of aers-2 exists → relay `Clients.Client(conn)` on instance 1 → backplane → instance 2 delivers `task.invoke` → B's result enters instance 2 → notifier resolves A (instance 1) → relay → backplane → A.
-* **Instance crash.** The alive key expires after the TTL. Mappings of that instance resolve to `null`: new tasks to its agents fail `TARGET_UNAVAILABLE` immediately; the stale mappings disappear lazily. Agents reconnect through the load balancer and re-bind (last connection wins). A target that held a `working` task and returns within the grace may still answer; no disconnect mark exists for a crashed instance, so a target that never returns ends by `TASK_TIMEOUT` (documented limit).
-* **Graceful stop.** alive key removed, mappings released with a disconnect mark, SignalR drains, agents reconnect to the other instance.
-
-### Known limits
-
-* SignalR cannot report delivery: a `task.invoke` in flight when its connection dies may be lost and the task ends by timeout.
-* A liveness key that expires although the instance is alive (pause longer than the TTL of 15 s) makes its connections unreachable until the next repair tick (≤ 5 s).
-* After a Redis data loss, liveness keys come back within one tick and mappings within the next repair pass (≤ 5 s each).
-
-### Tests
-
-`test/AERS.UnitTests/MultiInstance/BackplaneIntegrationTests.cs` and `TwoInstanceHarness.cs`: IT_W12_10 (both directions, working event, result), 11 (Whoami), 12 (liveness refreshed), 20 (dead instance: immediate `TARGET_UNAVAILABLE`), 21 (stale mapping removed lazily, live one kept), 22 (graceful stop), 30/31 (redelivery across instances, acknowledged result not redelivered), 32 (revocation across instances), 33 (two workers, exactly once from history/audit/push counts), 34 (shared rate limit), 35 (mapping repair), 40 (no backplane). Instance ids are `aers-1-<suffix>`/`aers-2-<suffix>` because the fixture's Redis is shared and an instance purges the mappings of its own id on start.
+* `AgentHost.cs` and `AgentHostOptions.cs` discrepancies discovered during T-09 were resolved in R-03 and R-05.
+* Instance ids in in-process tests use unique suffixes (`aers-1-<suffix>`/`aers-2-<suffix>`) so parallel fixtures sharing Redis do not purge each other's mappings.
 
 ### How to verify
 
@@ -136,163 +310,125 @@ dotnet build SE122.slnx
 AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~MultiInstance"
 ```
 
-## T-10 — Failure drills, chaos scripts and scale smoke
-
-### Client resilience (A92)
-
-`AgentReconnectPolicy` (0, 1, 2, 5, 10 s, then every 10 s forever) and `WebSocketsOnly` were already in place; `AgentClientLongOutageTests` proves the policy never returns `null` or a delay above 10 s, and that after many reconnect cycles the handlers answer, a pending `TaskHandle` completes from a redelivered result and the result is acknowledged. **Finding (not changed, `AgentHost.cs` of the supplied repo is not the full T-04 file):** the heartbeat loop ends on any `OperationCanceledException`, including an `HttpClient` timeout. The one-line fix in `AgentHost.HeartbeatAsync` is `catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }` and adding `TaskCanceledException` to the transient `catch` that logs and retries.
-
-### Scenarios (A81, A94)
-
-New catalog `ScenarioCatalog.MultiInstance`, kept out of `scenario all` (which stays the 18 single-instance scenarios). Run with `scenario multi` or by name:
-
-| Scenario | Needs compose | Passes when |
-|---|---|---|
-| `lb-distribution` | no (needs an LB) | 20 `GET /health` and 6 hub connections reach both instances |
-| `scale-smoke` | no (needs an LB) | A94: `--agents 20 --tasks 200 --instances 2`: every instance holds at least 30 % of the connections, all tasks complete, exactly `tasks` invocations handled, 0 handled twice, at least 20 % of tasks cross instances; prints per-instance p50/p95 (informational) |
-| `instance-failover` | yes | the instance holding B is killed while B works; outcome is `completed`, `TARGET_UNAVAILABLE` or `TASK_TIMEOUT` (the observed one is printed); a task created after the kill completes |
-| `caller-failover` | yes | the instance holding the caller (a different one than the target's) is killed; the task completes, is readable through a survivor, is redelivered after the reconnect and acknowledged |
-| `redis-restart` | yes | after a Redis restart a new task completes within 30 s |
-
-`IScenario.RequiresCompose` (default `false`) and `ScenarioContext.Chaos` / `Parameters`. When docker or the stack is missing the runner returns `ScenarioResult.Unsupported` and the command exits with **2** (printed as `SKIP`, never PASS). `IChaos` / `DockerComposeChaos` use `docker compose kill|start|restart`; configuration through `AERS_COMPOSE_FILES` (`;`-separated), `AERS_COMPOSE_ENV_FILE`, `AERS_COMPOSE_DIR`. The Dummy Agent passes `--agents`, `--tasks`, `--instances`. Killed instances are started again in the scenario cleanup.
-
-### Chaos scripts
-
-`scripts/chaos/kill-instance.sh <service> [--restart]`, `restart-redis.sh`, `pause-postgres.sh [seconds]` (a registration during the pause must not return 201; an agent committed before the pause still exists afterwards; a new registration works), `run-drill.sh [--no-build] [--run-id ID] [--keep]` (starts the demo-profile stack, runs `scenario multi`, the Redis and PostgreSQL scripts, writes `note/<run>/evidence/raw/*.log` including per-service compose logs, tears down with a `trap`, exits with the combined result).
-
-### Drill table
-
-| Drill | Killed / disturbed | Expected (A93) | Evidence |
-|---|---|---|---|
-| instance-failover | instance of the target | target reconnects via the LB; `completed` if it answers within the grace, else `TARGET_UNAVAILABLE` or `TASK_TIMEOUT`; new task completes | `scenarios-multi.log`, `compose-aers-*.log` |
-| caller-failover | instance of the caller | result persisted; redelivered after the reconnect; acknowledged | same |
-| redis-restart | Redis | mappings repaired within 30 s; PostgreSQL truth intact | same + `chaos-restart-redis.log` |
-| pause-postgres | PostgreSQL (`docker pause`) | requests fail meanwhile, nothing committed is lost, recovery after unpause | `chaos-pause-postgres.log` |
-| scale-smoke | none | 200/200 completed, distribution and crossing thresholds | `scenarios-multi.log` |
-
-### In-process variants (IT_W12_50…60)
-
-`InstanceFailoverIntegrationTests`: 50 (target's instance dies, target answers within the grace), 51 (never returns: `TARGET_UNAVAILABLE` or `TASK_TIMEOUT`), 52 (caller's instance dies: persisted, readable, redelivered, acknowledged), 53 (task after the kill completes), 60 (10 targets and 10 callers on both instances, 100 tasks, none lost or handled twice, at least 20 % cross). "Kill" is disposing a host with `GracefulShutdownCleanup=false`.
-
-### Known limits
-
-A `task.invoke` in flight during a kill may be lost; SignalR gives no delivery receipt; `task.invoke` is not redelivered after the target reconnects; a crashed instance leaves no disconnect mark (the deadline ends such a task); the demo profile limits each caller to 20 tasks per 5 s, which scale-smoke with the default 200 tasks and 10 callers exactly fits.
-
 ### Not built or run
 
-No `dotnet` or Docker was available: nothing here was compiled or executed. Commands to run:
+* `BackplaneIntegrationTests` require Docker (`AERS_RUN_INTEGRATION_TESTS=1`).
+
+## T-10 — Failure drills, chaos scripts and scale smoke
+
+### What was built
+
+* Client resilience (A92): `AgentReconnectPolicy` (`0, 1, 2, 5, 10 s` then `10 s` indefinitely), `WebSocketsOnly` default (`SkipNegotiation = true`), and `AgentClientLongOutageTests`. The heartbeat loop transient timeout bug reported here was fixed in R-05.
+* Multi-instance scenarios (`ScenarioCatalog.MultiInstance`, `aers scenario multi`): `lb-distribution`, `scale-smoke` (20 agents, 200 tasks, ≥30% connections per instance, ≥20% cross-instance, 0 lost, 0 duplicate), `instance-failover`, `caller-failover`, `redis-restart`.
+* Chaos scripts: `scripts/chaos/kill-instance.sh`, `restart-redis.sh`, `pause-postgres.sh`, `run-drill.sh`.
+* In-process failover/distribution tests: `test/AERS.UnitTests/MultiInstance/InstanceFailoverIntegrationTests.cs` (`IT_W12_50…60`).
+
+### Differences found / assumptions
+
+* `scale-smoke` latency stats (p50/p95) are informational only; performance thresholds belong to Week 14.
+
+### How to verify
 
 ```bash
-dotnet build SE122.slnx
 dotnet test --filter "FullyQualifiedName~AgentClientLongOutageTests|FullyQualifiedName~ScenarioRunnerTests"
 AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~MultiInstance"
 scripts/chaos/run-drill.sh
 ```
 
+### Not built or run
+
+* `InstanceFailoverIntegrationTests` and `scripts/chaos/run-drill.sh` require Docker. `AgentClientLongOutageTests` and `ScenarioRunnerTests` run and pass without Docker.
+
 ## T-11 — Design documents sync (Spec R6)
 
 ### What was built
 
-The Vietnamese design documents in `docs/design/` were brought back in line with Weeks 7–12 (Protocol Specification, Decision Log, Design
-Diagrams, Sequence Diagrams, plan, tech stack, description, component overview) and a sync report was written
-(`docs/design/sync-report-week-12.md`: file, change, reason, remaining gaps, check results). New in the Spec: chapter 13 (multi-instance
-rules of A89–A93), chapter 14 (reference-agent contracts follow the frozen cards), sections 2.4 (`X-Aers-Instance`, `/health.instance`), 6.7
-(`Whoami`), 12.4 (`UPSTREAM_FAILED` convention) and the client rules of `task.ack`. New diagrams D17–D21.
-`scripts/docs/check-design-docs.sh` repeats the consistency checks of `00-sync-report-t4-00.md` (balanced fences, `@startuml` = `@enduml`,
-JSON blocks parse, no undelivered-set text).
+* Synchronized all Vietnamese design documents in `docs/design/` to Revision R6 (`Protocol-Specification-v3.md`, `05-decision-log-v3.md`, `AERS-Design-Diagrams-v3.md`, `Protocol-Sequence-Diagrams-v3.md`, `01-ke-hoach-15-tuan-v3.md`, `02-tech-stack-v3.md`, `03-mo-ta-de-tai-v3.md`, `04-tong-quan-component-va-tham-khao-v3.md`) and recorded the delta in `docs/design/sync-report-week-12.md`.
+* Added `scripts/docs/check-design-docs.sh` (balanced code fences, `@startuml` = `@enduml`, valid JSON blocks, no obsolete undelivered-set text).
 
-### Differences found first (supplied repository vs. what T-11 assumes)
+### Differences found / assumptions
 
-| Assumed | Found | What was done |
-|---|---|---|
-| Spec at R5 | Spec, Decision Log, Diagrams and Sequence Diagrams stop at R3 | R6 is the next revision after R3; the revision tables say so |
-| `02`, `03`, `04` under `docs/design/` | Only six documents there | Full R6 copies of `02`, `03`, `04` were added from the project document set (R2 content plus R6 changes) |
-| Remove `submitted → failed` (OD-3) | The code still produces it for a failed dispatch and for expiry before `working` | Only the Policy cause was removed; see the sync report |
-| T-06/T-07/T-08 code present | `deploy/`, `src/AERS.AgentConsole/Demo`, `InstanceHeaderMiddleware`, the `IT_W11_*` tests and the architecture tests are **not in the supplied zip**, although `Program.cs` references the middleware and the docs describe the rest | Documentation follows the contract; the gap is reported, not hidden (it also makes `dotnet build` fail on the supplied snapshot) |
-
-### Not built or run
-
-PlantUML was not rendered (no PlantUML in the authoring environment); only the structural checks above ran (all passed). Statements about code
-behavior come from reading the source and the Accepted decisions.
+* Spec 3.1 keeps the `submitted → failed` edge for dispatch failure (`TARGET_UNAVAILABLE`) and expiry before `working` (`TASK_TIMEOUT`), removing only the Policy-reject cause per OD-3. Recorded as explicit decision **D12-09** (**Adopted R6 — needs owner confirmation**) in `05-decision-log-v3.md` and `sync-report-week-12.md` §3 (R-10f).
+* Removed the nonexistent `ADR-W8-05` reference from `05-decision-log-v3.md` (R-10e).
 
 ### How to verify
 
 ```bash
 scripts/docs/check-design-docs.sh docs/design
-plantuml -checkonly docs/design/*.md        # render check, not done here
+plantuml -checkonly docs/design/*.md
 ```
+
+### Not built or run
+
+* `plantuml` is not installed in this environment; structural checks via `scripts/docs/check-design-docs.sh` ran and passed.
 
 ## T-12 — Final regression, test matrix, evidence and Definition of Done
 
 ### What was built
 
-* `scripts/evidence/run-all.sh` now has levels 5 (compose smoke, `scripts/deploy/smoke.sh`), 6 (failure drills, `scripts/chaos/run-drill.sh`) and
-  7 (`aers demo recursive --json`) and writes `05-compose-smoke-result.md`, `06-failure-drill-result.md`, `07-recursive-demo-result.md`.
-  A level whose prerequisite is missing (no container engine, no `deploy/docker-compose.yml`, no server, no registration key, no demo command)
-  is **BLOCKED** with the exact command for the owner, never PASS. Levels 5 and 6 are PASS only when the script exits 0 (a `STEP` marker is
-  printed from the exit code; the raw log keeps the script output). Level 7 is PASS only when the JSON verdict has at least 7 rows, all PASS,
-  and the exit code is 0 (`DemoParser`; it accepts any JSON array of objects with `result`/`status` = `PASS` or `passed`, because the demo owns the
-  document shape).
-* `EvidenceReport --check-docs --repo <root>` fails when any `docs/*.md` mentions an `IT_W<n>_<nn>` id that no test method defines (the generated
-  catalog is ignored); `run-all.sh` and `scripts/verify.sh` run it. `EvidenceReport --matrix --repo <root>` refreshes the generated catalog
-  of `docs/week-10-test-matrix.md` (133 test ids found in the supplied sources; last result from the latest `note/` run, otherwise "not run").
-* `docs/week-10-test-matrix.md`: requirement-to-test groups, scenarios, manual cases, drills, generated catalog, plus the hand-written test intent.
-* `docs/week-10-manual-testing.md`: the 15 manual checks of the compose stack.
-* `scripts/verify.sh`: build with `-warnaserror` and zero warnings, unit tests without the switch, integration tests only when Docker is available,
-  architecture tests, design-document checks and the test-id check. Last line: `BUILD OK | UNIT n/n | IT n/n | ARCH ok | DOCS ok`; `IT` reads
-  `skipped (no Docker)` when it did not run and is never reported as passed then.
+* Extended `scripts/evidence/run-all.sh` with levels 5 (compose smoke), 6 (failure drills), and 7 (`aers demo recursive --json` with typed `DemoParser` validation and secret scanning).
+* Extended `tools/EvidenceReport` with bidirectional `--check-docs` (every `IT_W*` id mentioned in `docs/*.md` must exist in `test/`, and every `IT_W*` id defined in `test/` must appear in `docs/week-10-test-matrix.md`) and `--matrix` catalog regeneration (181 test ids defined).
+* Updated `scripts/verify.sh` to report `BUILD OK | UNIT <passed>/<executed> | IT <passed>/<executed> | ARCH ok | DOCS ok` (with `IT skipped (no Docker)` when Docker is unavailable) and enforce A71 skip reasons on every `.trx` file.
+* Added `docs/week-10-manual-testing.md` (15 manual checks against the compose stack) and `docs/week-10-test-matrix.md`.
 
-### Differences found first
+### Differences found / assumptions
 
-| Assumed | Found | What was done |
-|---|---|---|
-| `scripts/deploy/smoke.sh`, `deploy/docker-compose.yml` (T-08) | Absent from the supplied zip | Level 5/6 report BLOCKED when absent; nothing was invented |
-| `aers demo recursive --json` (T-06) | `Program.cs` answers "added by task T-06" | Level 7 reports BLOCKED when `src/AERS.AgentConsole/Demo` is absent |
-| `IT_W11_*` tests and architecture tests (T-07) | Not in `test/` | `--check-docs` reports `IT_W11_*` as missing on the supplied snapshot (correct behavior); `verify.sh` shows `ARCH FAIL` until the architecture tests exist |
-| A `note/` evidence run | None | Every "last known result" reads "not run" |
+* All projects (`deploy/`, `src/AERS.AgentConsole/Demo`, `InstanceHeaderMiddleware`, `IT_W11_*`, `ArchitectureTests`) are present in the repository and compile under `SE122.slnx`.
+
+### How to verify
+
+```bash
+dotnet test tools/EvidenceReport.Tests/EvidenceReport.Tests.csproj
+dotnet run --project tools/EvidenceReport -- --check-docs --repo .
+scripts/verify.sh
+scripts/evidence/run-all.sh --levels 0,1,2,5,6
+```
 
 ### Not built or run
 
-No `dotnet`, no Docker, no PlantUML: nothing in T-11/T-12 was compiled or executed (the C# of `tools/EvidenceReport` and its tests, the three bash
-scripts). Commands for the owner:
+* Docker-backed integration tests, compose smoke, failure drills, live recursive demo, and PlantUML rendering were not executed in this environment (no Docker daemon / no `plantuml` binary).
 
-```bash
-dotnet build SE122.slnx
-dotnet test tools/EvidenceReport.Tests
-scripts/verify.sh
-scripts/evidence/run-all.sh --levels 0,1,2,5,6        # then 3,4,7 with a running demo-profile server
-dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
-```
+## Remediation log (R-01 … R-13)
+
+* **R-01**: Unified full command dispatch (`run`, `discover`, `call`, `watch`, `inspect`, `scenario`, `demo recursive`) in `ConsoleApp`; added `ScenarioCommand` calling `ScenarioCli.RunAsync`; mapped `ServerUnreachableException` and 401/403 to exit code 3; added per-command unit tests in `AgentConsoleCliTests`.
+* **R-02**: Removed duplicate root `ConsoleArguments`/`ConsoleSettings` and moved command files into `src/AERS.AgentConsole/Commands/`; accepted `--base-url` with `--url` alias and optional `RegistrationKey`/`ApiKey`.
+* **R-03**: Added `AERS.ReferenceAgents` and `AERS.AgentConsole` to `SE122.slnx` and `test/AERS.UnitTests/AERS.UnitTests.csproj`; synchronized missing `AgentHost`/`AgentHostOptions` members (`record`, `TimeProvider`, `InvocationObserver`, local `InputSchemaValidator`, constructor capability check, deregister guard) and fixed test harness compile/race issues.
+* **R-04**: Wired `--agent-key` in `RunCommand` and `CliSession`, added `RequireOnly` flag validation across all commands, verified all 15 manual check flags, and added unit tests per flag.
+* **R-05**: Fixed `AgentHost.HeartbeatAsync` to only exit on `OperationCanceledException` when `cancellationToken.IsCancellationRequested`, retrying `TaskCanceledException`/`TimeoutException` transiently; added unit test.
+* **R-06**: Added integration tests `IT_W10_05…12` in `AgentHostIntegrationTests.cs` and added them to `docs/week-10-test-matrix.md`.
+* **R-07**: Fixed `scripts/verify.sh` `trx_counts` to exclude skipped tests from the `UNIT` denominator, avoid `.trx` filename collisions, and fail on any skip reason other than the A71 switch message.
+* **R-08**: Added `ScenarioCli.WriteSummaryTable` and unit tests verifying exact 18 single-instance + 5 multi-instance scenario counts/names, exit code 2 when Docker is unavailable, and pass/fail runner paths for all 18 scenarios.
+* **R-09**: Replaced heuristic `DemoParser` with strict typed JSON parsing (`verdict.total == 7`, `allPassed == true`, acts `1,2,3,4,5a,5b,5c` all `passed:true`, anything else `FAIL`), passed Level 7 key via `AERS__RegistrationKey` env only, sanitized `run-info.json` commands, added `SecretScanner`, fixed `DocChecks.FindTests` attribute scanning, and added fixture tests.
+* **R-10**: Merged T-01…T-12 sections into `docs/week-10-implementation.md`, removed stale snapshot references, changed DoD #14 to `[~]`, added reverse matrix check to `--check-docs`, regenerated `docs/week-10-test-matrix.md` (181 ids) with hand-written intent rows for `IT_W10_01…12` and `IT_W11_01…08`, removed nonexistent `ADR-W8-05` citation, and recorded decision `D12-09` in `05-decision-log-v3.md`, `sync-report-week-12.md`, Spec 3.1, and diagram D15.
 
 ## Definition of Done of the Week 10–12 batch
 
-Legend: `[x]` verified by the author, `[~]` implemented, verified only by reading the code or documents, `[ ]` not verified. **No test, script or
-build was executed by the author**, so no item that needs a run is ticked.
+Legend: `[x]` verified with real execution evidence, `[~]` implemented and unit-tested / structurally checked (live Docker or PlantUML run still needed), `[ ]` not verified.
 
 **Part 0**
-- [ ] 1. `dotnet test` 0 failed, only switch-skips; with the switch 0 failed 0 skipped — evidence: `note/<run>/01-unit-test-result.md`, `02-integration-test-result.md` (no run exists)
-- [~] 2. Evidence run produces dated reports; no "NOT RUN" for an executed case — implemented in `scripts/evidence/run-all.sh`, `tools/EvidenceReport`; not run
+- [~] 1. `dotnet test` 0 failed, only switch-skips (verified locally); `AERS_RUN_INTEGRATION_TESTS=1` 0 failed, 0 skipped — awaiting Docker run
+- [~] 2. Evidence run produces dated reports; no "NOT RUN" for an executed case — `EvidenceReport.Tests` green; full levels 0–7 run awaiting Docker
 
 **Part I**
-- [~] 3. Four reference agents register, discovery returns them with schemas, outputs validate, deterministic — `src/AERS.ReferenceAgents`, `test/AERS.UnitTests/JobHunt`, `ReferenceAgentContractTests.cs`; not run
-- [~] 4. `AgentHost` acks results; no redelivery after the ack; identity survives restart — `AgentHost.cs`, `AgentHostTests.cs`, `IT_W12_31`; not run
-- [ ] 5. `aers scenario all` → 18 PASS against the demo profile — evidence: `03-agent-simulation-result.md`
-- [ ] 6. Console commands work end to end — `docs/week-10-manual-testing.md` checks 3, 4, 13
+- [~] 3. Four reference agents register, discovery returns them with schemas, outputs validate, deterministic — unit/contract tests green; live/Docker run awaiting Docker
+- [~] 4. `AgentHost` acks results; no redelivery after the ack; identity survives restart — `AgentHostTests` green; `IT_W10_01…12` awaiting Docker
+- [ ] 5. `aers scenario all` → 18 PASS against the demo profile — awaiting running demo-profile server (`note/<run>/03-agent-simulation-result.md`)
+- [ ] 6. Console commands work end to end — unit tests green (`AgentConsoleCliTests`); live manual checks 3, 4, 13 awaiting compose stack
 
 **Part II**
-- [ ] 7. Recursive demo: 7 PASS rows — evidence: `07-recursive-demo-result.md`; the demo command is absent from the supplied snapshot
-- [ ] 8. `IT_W11` matrix green — tests absent from the supplied snapshot
-- [ ] 9. Architecture test proves no domain knowledge and no client references — test absent from the supplied snapshot
+- [ ] 7. Recursive demo: 7 PASS rows — `RecursiveDemoUnitTests` green; live demo (`note/<run>/07-recursive-demo-result.md`) awaiting demo-profile server
+- [ ] 8. `IT_W11` matrix green — `IT_W11_01…08` and `IT_W11_20…50` defined and compile; awaiting Docker run
+- [x] 9. Architecture test proves no domain knowledge and no client references — `ArchitectureTests` executed and passed via `dotnet test`
 
 **Part III**
-- [ ] 10. Compose stack starts from clean with one command; smoke passes — `deploy/` absent from the supplied snapshot; evidence: `05-compose-smoke-result.md`
-- [~] 11. Cross-instance relay works; stale mapping after instance death gives `TARGET_UNAVAILABLE` — `IT_W12_10`, `IT_W12_20`, `InstanceLivenessWorker`, `RedisConnectionRegistry`; not run
-- [ ] 12. Failure drills pass; scale smoke 200/200 with both instances loaded — evidence: `06-failure-drill-result.md`
-- [~] 13. Two-worker exactly-once transition test green — `IT_W12_33`; not run
+- [ ] 10. Compose stack starts from clean with one command; smoke passes — `deploy/` and `scripts/deploy/smoke.sh` present; awaiting Docker run (`note/<run>/05-compose-smoke-result.md`)
+- [~] 11. Cross-instance relay works; stale mapping after instance death gives `TARGET_UNAVAILABLE` — `IT_W12_10…40` defined and compile; awaiting Docker run
+- [ ] 12. Failure drills pass; scale smoke 200/200 with both instances loaded — awaiting Docker run (`note/<run>/06-failure-drill-result.md`)
+- [~] 13. Two-worker exactly-once transition test green — `IT_W12_33` defined and compiles; awaiting Docker run
 
 **Docs**
-- [x] 14. Spec R6, decision log, diagrams, plan synchronized (T-11) — `docs/design/*`, `sync-report-week-12.md`; structural checks run and passed, PlantUML not rendered
-- [~] 15. Test matrix, manual guide and evidence folder exist; unverified items listed honestly — matrix and guide exist; the evidence folder (`note/`) does not exist yet
+- [~] 14. Spec R6, decision log, diagrams, plan synchronized (T-11) — `scripts/docs/check-design-docs.sh docs/design` passed; PlantUML render (`plantuml -checkonly docs/design/*.md`) not yet executed (no `plantuml` binary in environment)
+- [~] 15. Test matrix, manual guide and evidence folder exist; unverified items listed honestly — matrix (181 ids) and guide verified with `EvidenceReport --check-docs`; full `note/<run>/` run awaiting Docker
 
 ## Known limits (final report ready)
 
@@ -303,5 +439,4 @@ build was executed by the author**, so no item that needs a run is ticked.
 * No API key rotation and no JWT; the rate limit applies to `task.create` only.
 * No real load test: `scale-smoke` proves distribution and zero loss only; performance is measured in Week 14.
 * The Loopback cycle uses the reserved fixture company `Loopback Industries` as a deliberate trigger.
-* PlantUML diagrams were not rendered; the build, tests and scripts of this batch were not run by the author.
-
+* PlantUML diagrams were not rendered (`plantuml` not installed in this environment); Docker-backed tests and scripts were not executed in the sandbox without a Docker daemon.

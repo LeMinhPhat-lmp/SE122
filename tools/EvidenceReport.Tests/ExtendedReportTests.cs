@@ -121,6 +121,9 @@ public sealed class ExtendedReportTests : IDisposable
     Assert.Equal(new[] { "IT_W11_99" }, missing);
     Assert.True(tests["IT_W12_10"].NeedsDocker);
     Assert.False(tests["IT_W6_01"].NeedsDocker);
+
+    var matrix = Write("docs/week-10-test-matrix.md", "| IT_W12_10 |\n");
+    Assert.Equal(new[] { "IT_W6_01" }, DocChecks.UndocumentedInMatrix(matrix, tests));
   }
 
   [Fact]

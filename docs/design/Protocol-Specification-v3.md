@@ -336,7 +336,7 @@ Mỗi instance AERS có một định danh cố định `Aers:Instance:Id` (ví 
 }
 ```
 
-Lifecycle: `submitted → working → completed` hoặc `submitted → working → failed`. Từ R6 (quyết định OD-3): **một request bị Policy từ chối không tạo Task** — AERS trả lỗi cho caller và ghi audit `policy.rejected` (mục 6.5, 9.4). Cạnh `submitted → failed` chỉ còn hai nguyên nhân: Task quá hạn khi chưa được relay và không relay được tới target lúc dispatch (bảng bên dưới).
+Lifecycle: `submitted → working → completed` hoặc `submitted → working → failed`. Từ R6 (quyết định OD-3 và D12-09 — *Adopted R6, cần chủ dự án xác nhận*): **một request bị Policy từ chối không tạo Task** — AERS trả lỗi cho caller và ghi audit `policy.rejected` (mục 6.5, 9.4). Cạnh `submitted → failed` được giữ lại riêng cho hai nguyên nhân phát sinh sau khi Task đã lưu: (1) không relay được tới target lúc dispatch (`TARGET_UNAVAILABLE`, `retryable: true`) và (2) quá `deadlineAt` trước khi chuyển sang `working` (`TASK_TIMEOUT`, `retryable: false`) — xem bảng bên dưới.
 
 Từ R3, các chuyển trạng thái do AERS chủ động gây ra đều là compare-and-set trên PostgreSQL (chỉ một bên thắng):
 

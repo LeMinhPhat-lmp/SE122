@@ -1128,14 +1128,16 @@ state "Task" as T {
   submitted --> working : Target nhận & báo working
   working --> completed : task.result OK
   working --> failed : task.result lỗi / TASK_TIMEOUT
-  submitted --> failed : TARGET_UNAVAILABLE lúc dispatch / timeout
+  submitted --> failed : dispatch thất bại (TARGET_UNAVAILABLE)\nhoặc quá hạn trước working (TASK_TIMEOUT)
   completed --> [*]
   failed --> [*]
 }
 note bottom of T
   OD-3 (đã chốt R6): Policy từ chối xảy ra TRƯỚC khi Task được tạo;
   không có Task, lỗi trả thẳng cho caller + audit policy.rejected.
-  Cạnh submitted -> failed KHÔNG còn do Policy.
+  D12-09 (Adopted R6 — cần xác nhận): cạnh submitted -> failed
+  chỉ còn cho (1) lỗi dispatch (TARGET_UNAVAILABLE, retryable=true)
+  và (2) quá hạn trước working (TASK_TIMEOUT, retryable=false).
 end note
 @enduml
 ```

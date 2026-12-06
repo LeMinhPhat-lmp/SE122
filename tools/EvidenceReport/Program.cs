@@ -32,8 +32,14 @@ if (args.Contains("--check-docs") || args.Contains("--matrix"))
   var missing = DocChecks.MissingIds(Path.Combine(repo, "docs"), tests);
   foreach (var id in missing)
     Console.Error.WriteLine($"test id mentioned in docs but not defined in test/: {id}");
-  Console.WriteLine(missing.Count == 0 ? $"docs consistent: {tests.Count} test id(s) defined" : $"{missing.Count} missing test id(s)");
-  return missing.Count == 0 ? 0 : 1;
+  var undocumented = DocChecks.UndocumentedInMatrix(Path.Combine(repo, "docs", "week-10-test-matrix.md"), tests);
+  foreach (var id in undocumented)
+    Console.Error.WriteLine($"test id defined in test/ but missing from docs/week-10-test-matrix.md: {id}");
+  var ok = missing.Count == 0 && undocumented.Count == 0;
+  Console.WriteLine(ok
+    ? $"docs consistent: {tests.Count} test id(s) defined and present in matrix"
+    : $"{missing.Count} missing test id(s), {undocumented.Count} undocumented in matrix");
+  return ok ? 0 : 1;
 }
 
 var runDir = Option(args, "--run-dir");

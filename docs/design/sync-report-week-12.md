@@ -40,7 +40,11 @@ Các tệp `02`, `03`, `04` không có bản trong `docs/design/` của kho trư
 
 ## 3. Quyết định cần chủ dự án xác nhận
 
-Không có quyết định mới. Mọi mục ở `05-decision-log-v3.md` mục 3B đã được uỷ quyền trước (Approved (uỷ quyền)).
+| ID | Nội dung | Trạng thái |
+|---|---|---|
+| `D12-09` | Giữ cạnh `submitted → failed` trong Spec 3.1 và state diagram D15 cho hai nguyên nhân phát sinh thực tế từ mã (`TaskService.FailWithTargetUnavailableAsync` lúc dispatch thất bại và `TaskTimeoutWorker` khi Task quá hạn trước lúc `working`); chỉ gỡ nguyên nhân Policy reject theo OD-3. | **Adopted R6 — cần chủ dự án xác nhận** |
+
+Toàn bộ các mục còn lại ở `05-decision-log-v3.md` mục 3B (`D10-01…D10-09`, `D11-01`, `D12-01…D12-08`, `D-ACK`) đã được uỷ quyền trước (Approved (uỷ quyền)).
 
 ## 4. Vấn đề còn mở và khoảng trống còn lại (liệt kê trung thực)
 
@@ -51,8 +55,8 @@ Không có quyết định mới. Mọi mục ở `05-decision-log-v3.md` mục 
 | `task.invoke` không được gửi lại sau reconnect của target; `task.invoke` đang bay lúc instance chết có thể mất | Giới hạn đã biết, ghi ở Spec 13.5 |
 | Instance crash không để lại dấu ngắt kết nối nên target không quay lại thì Task kết thúc bằng `TASK_TIMEOUT` | Giới hạn đã biết, Spec 13.5 |
 | OP-4 (xoay vòng key, JWT) | Còn mở, ngoài phạm vi MVP |
-| Biên dịch và chạy mã nguồn | **Chưa thực hiện** trong môi trường soạn thảo (không có .NET SDK, không có Docker). Các câu trong tài liệu về hành vi mã đều dựa trên đọc mã nguồn và các quyết định đã Accepted, chưa dựa trên lần chạy |
-| Mã của T-06, T-07, T-08 trong kho đã cung cấp | Bản `backend-week10-task1_to_10.zip` **không chứa** `deploy/`, `src/AERS.AgentConsole/Demo`, `InstanceHeaderMiddleware`, test `IT_W11_*` và test kiến trúc, dù `Program.cs` đã tham chiếu middleware và `docs/week-10-implementation.md`/`week-10-test-matrix.md` đã mô tả chúng. Tài liệu R6 mô tả theo contract A82–A88; cần đảm bảo các tệp đó có trong nhánh thật trước khi build |
+| Biên dịch và chạy mã nguồn | Các bài test đơn vị và kiểm tra kiến trúc đã được biên dịch và chạy qua .NET SDK trong đợt khắc phục (xem `docs/week-10-implementation.md`); các bài test tích hợp cần Docker (Testcontainers, Compose, failure drill) và render PlantUML chưa chạy trong môi trường không có Docker/PlantUML |
+| Mã của T-06, T-07, T-08 trong kho | Toàn bộ `deploy/`, `src/AERS.AgentConsole/Demo`, `InstanceHeaderMiddleware`, test `IT_W11_*` (`Demo/` và `Recursion/`) và `ArchitectureTests` đều đã có đầy đủ trong kho và được tham chiếu trong `SE122.slnx` |
 
 ## 5. Kiểm tra sau đồng bộ (`scripts/docs/check-design-docs.sh docs/design`)
 

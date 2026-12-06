@@ -20,7 +20,8 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | `IT_W7_*` | Async task, state, redelivery, timeout, disconnect grace (ADR-W7-01…04) | `AsyncIntegrationTests.cs` | same, `~AsyncIntegrationTests` |
 | `IT_W8_*` | Authentication, policy, rate limit, revocation (ADR-W8-01…04) | `SecurityIntegrationTests.cs` | same, `~SecurityIntegrationTests` |
 | `IT_W10_01…12, 20…39` | Reference agents, discovery, rate limit fixtures, `AgentHost` (A70…A81) | `DiscoveryIntegrationTests.cs`, `RateLimiterIntegrationTests.cs`, `AgentHostIntegrationTests.cs`, `ScenarioIntegrationTests.cs` | same, `~IT_W10` |
-| `IT_W11_*` | Recursive chains, dumb relay (A84, A85, D11-01) | `Recursion/` (task T-07) | same, `~IT_W11`; architecture tests run without Docker |
+| `IT_W11_01…08` | Recursive demo acts 1, 2, 3, 4, 5a, 5b, 5c and JSON report (A82, A83) | `Demo/RecursiveDemoIntegrationTests.cs` (task T-06) | same, `~RecursiveDemoIntegrationTests` |
+| `IT_W11_20…50` | Recursive chains, dumb relay (A84, A85, D11-01) | `Recursion/` (task T-07) | same, `~IT_W11`; architecture tests run without Docker |
 | `IT_W12_*` | Instance identity, backplane, liveness, failover (A86…A94) | `MultiInstance/` | same, `~MultiInstance` |
 | Unit | Everything else (no Docker) | `test/AERS.UnitTests`, `tools/EvidenceReport.Tests` | `dotnet test` |
 
@@ -61,7 +62,7 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | IT_W10_10 | `IT_W10_10_DeregisteredAgentsHostStopsWithAgentDeregistered` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
 | IT_W10_11 | `IT_W10_11_RevokedKeyStopsHostWithCredentialRevoked` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
 | IT_W10_12 | `IT_W10_12_InvalidInputAnswersValidationErrorWithoutCallingHandler` | `AERS.UnitTests/AgentHostIntegrationTests.cs` | yes | not run |
-| IT_W10_20 | `IT_W10_20_AsyncAb` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | no | not run |
+| IT_W10_20 | `IT_W10_20_AsyncAb` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
 | IT_W10_21 | `IT_W10_21_CallerOffline` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
 | IT_W10_22 | `IT_W10_22_Timeout` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
 | IT_W10_23 | `IT_W10_23_TargetReconnect` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
@@ -81,6 +82,46 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | IT_W10_37 | `IT_W10_37_JobHuntLoopback` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
 | IT_W10_38 | `IT_W10_38_DepthFailsWhenTheServerLimitIsTooHigh` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
 | IT_W10_39 | `IT_W10_39_TimeoutFailsWhenTheServerTimeoutIsTooLong` | `AERS.UnitTests/ScenarioIntegrationTests.cs` | yes | not run |
+| IT_W11_01 | `IT_W11_01_Act1_AToB` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_02 | `IT_W11_02_Act2_AToBToC` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_03 | `IT_W11_03_Act3_FourLevelsAndParallelChildren` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_04 | `IT_W11_04_Act4_CycleIsRejectedAndRootFails` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_05 | `IT_W11_05_Act5a_DepthOverflow` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_06 | `IT_W11_06_Act5b_SilentMiddleAgent` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_07 | `IT_W11_07_Act5c_DroppingAgent` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_08 | `IT_W11_08_AllActsPassAndJsonParses` | `AERS.UnitTests/Demo/RecursiveDemoIntegrationTests.cs` | yes | not run |
+| IT_W11_20 | `IT_W11_20_ChainLength2_CallerToCompanyResearch` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_21 | `IT_W11_21_ChainLength3_CallerToJobSearchToCompanyResearch` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_22 | `IT_W11_22_ChainLength4_CallerToRecommendationToJobSearchToCompanyResearch` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_23 | `IT_W11_23_ParallelFanOut_ChildrenRunConcurrently` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_24 | `IT_W11_24_ParallelFanOut_ChildrenCompleteIndependently` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_25 | `IT_W11_25_Cycle_A_A_RootSelfCallIsRejected` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_26 | `IT_W11_26_Cycle_A_B_A_IsRejected` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_27 | `IT_W11_27_Cycle_A_B_C_A_IsRejected` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_28 | `IT_W11_28_Cycle_A_B_C_B_IsRejected` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_29 | `IT_W11_29_Cycle_A_B_B_SelfCallInsideChainIsRejected` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_30 | `IT_W11_30_NotACycle_SiblingBranchesCallTheSameAgentConcurrently` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_31 | `IT_W11_31_NotACycle_SameAgentAppearsInTwoSequentialBranches` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_32 | `IT_W11_32_Depth_LastTaskExactlyAtTheLimitCompletes` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_33 | `IT_W11_33_Depth_OneAboveTheLimitIsRejectedWithoutARow` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_34 | `IT_W11_34_Failure_UpstreamFailedThroughThreeLevelsKeepsTheChildCode` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_35 | `IT_W11_35_Failure_OrdinaryEnrichmentFailureIsSkippedAndSearchCompletes` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_36 | `IT_W11_36_Failure_CycleDetectedFromEnrichmentIsNeverSkipped` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_37 | `IT_W11_37_Failure_DepthExceededOnEnrichmentIsNeverSkipped` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_38 | `IT_W11_38_Failure_UpstreamFailedWithCycleChildCodeIsNeverSkipped` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_39 | `IT_W11_39_Timeout_SilentDeepDescendantExpiresTheWholeChainAndItsLateResultIsRejected` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_40 | `IT_W11_40_Recovery_MiddleAgentDropsAndReconnectsWithinGraceAndTheChainCompletes` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_41 | `IT_W11_41_Recovery_ResultReachesADisconnectedRootCallerAfterReconnectAndIsAcknowledgedOnce` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_42 | `IT_W11_42_RateLimit_FanOutBurstIsLimitedPerCaller` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_43 | `IT_W11_43_TwoConcurrentRootsDoNotShareAncestry` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_44 | `IT_W11_44_RuntimeState_CarriesTheTerminalStatusAndTtlForEveryTaskOfAChain` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_45 | `IT_W11_45_Output_FlowsBackToTheRootCallerThroughEveryLevel` | `AERS.UnitTests/Recursion/RecursiveMatrixIntegrationTests.cs` | yes | not run |
+| IT_W11_50 | `IT_W11_50_AuditOnlyShowsRelayedWork` | `AERS.UnitTests/Recursion/DumbRelayIntegrationTests.cs` | yes | not run |
+| IT_W12_01 | `IT_W12_01_HealthContainsInstance` | `AERS.UnitTests/MultiInstance/InstanceIdentityIntegrationTests.cs` | yes | not run |
+| IT_W12_02 | `IT_W12_02_EveryHttpResponseCarriesTheInstanceHeader` | `AERS.UnitTests/MultiInstance/InstanceIdentityIntegrationTests.cs` | yes | not run |
+| IT_W12_03 | `IT_W12_03_TwoInstancesReportTheirOwnId` | `AERS.UnitTests/MultiInstance/InstanceIdentityIntegrationTests.cs` | yes | not run |
+| IT_W12_04 | `IT_W12_04_WhoamiOverTheHubReturnsTheConfiguredId` | `AERS.UnitTests/MultiInstance/InstanceIdentityIntegrationTests.cs` | yes | not run |
+| IT_W12_05 | `IT_W12_05_HeaderCanBeDisabledByConfiguration` | `AERS.UnitTests/MultiInstance/InstanceIdentityIntegrationTests.cs` | yes | not run |
 | IT_W12_10 | `IT_W12_10_CallerOnOneInstanceCallsTargetOnTheOther_BothDirections` | `AERS.UnitTests/MultiInstance/BackplaneIntegrationTests.cs` | yes | not run |
 | IT_W12_11 | `IT_W12_11_WhoamiReturnsTheInstanceOfEachConnection` | `AERS.UnitTests/MultiInstance/BackplaneIntegrationTests.cs` | yes | not run |
 | IT_W12_12 | `IT_W12_12_EachInstanceKeepsItsLivenessKeyFresh` | `AERS.UnitTests/MultiInstance/BackplaneIntegrationTests.cs` | yes | not run |
@@ -190,9 +231,40 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | IT_W8_28 | `IT_W8_28_CrossDomainDefaultDenies` | `AERS.UnitTests/SecurityIntegrationTests.cs` | yes | not run |
 | IT_W8_29 | `IT_W8_29_CrossDomainAllowlistIsDirectional` | `AERS.UnitTests/SecurityIntegrationTests.cs` | yes | not run |
 | IT_W8_30 | `IT_W8_30_OrphanSuspectAuditFlagIsCorrect` | `AERS.UnitTests/SecurityIntegrationTests.cs` | yes | not run |
+
 <!-- END GENERATED CATALOG -->
 
 ## Test intent (hand-written)
+
+## W10 — AgentHost and CLI (T-04)
+
+| Id | What is asserted |
+|---|---|
+| IT_W10_01 | host resumes the same `agentId` after restart and reports online |
+| IT_W10_02 | acknowledged result is persisted (`acknowledged_at` non-null) and not redelivered across reconnects |
+| IT_W10_03 | deregistered agent's host stops with `StopReason = "credential revoked"` when auth rejects its heartbeat |
+| IT_W10_04 | host answers an incoming task over the real hub |
+| IT_W10_05 | host restart with stored credential creates no second agent row in PostgreSQL |
+| IT_W10_06 | result persisted while caller is offline is redelivered once on reconnect, acked (`acknowledged_at` non-null), and not redelivered on a later reconnect |
+| IT_W10_07 | `TaskHandle.Completion` completes before `task.ack` is transmitted |
+| IT_W10_08 | four hosted JobHunt reference agents answer `recommend_jobs` end to end |
+| IT_W10_09 | `aers call --async` prints the task id and exits 0 before the slow target finishes |
+| IT_W10_10 | deregistered agent receiving 404 on heartbeat stops with `StopReason = "agent deregistered"` |
+| IT_W10_11 | revoked credential row in PostgreSQL stops the host with `StopReason = "credential revoked"` |
+| IT_W10_12 | invalid input fails local schema validation (`VALIDATION_ERROR`) without invoking the handler |
+
+## W11 — recursive demo (T-06)
+
+| Id | Act | What is asserted |
+|---|---|---|
+| IT_W11_01 | Act 1 (A→B) | caller → Company Research completes and matches expectation |
+| IT_W11_02 | Act 2 (A→B→C) | caller → Job Search → Company Research completes and traces depth 1 children |
+| IT_W11_03 | Act 3 (A→B→C→D) | caller → Recommendation → {Job Search → Company Research, CV Analysis} completes with parallel children |
+| IT_W11_04 | Act 4 (cycle) | `Loopback Industries` triggers `CYCLE_DETECTED` and reaches root as `UPSTREAM_FAILED` |
+| IT_W11_05 | Act 5a (depth) | dummy chain overflows `MaxRecursionDepth` with `DEPTH_EXCEEDED` |
+| IT_W11_06 | Act 5b (timeout) | silent middle agent propagates `TASK_TIMEOUT` with monotonic deadlines |
+| IT_W11_07 | Act 5c (disconnect) | dropping middle agent propagates `TARGET_UNAVAILABLE` |
+| IT_W11_08 | All acts + JSON | full run passes all 7 acts (`1,2,3,4,5a,5b,5c`) and emits valid typed JSON |
 
 Common assertions of every `IT_W11_20…45` test (`ChainHarness.AssertInvariantsAsync`): tasks terminal; ancestry from the parent row; two history rows; one `task.created`, two `task.status_changed`; terminal TTL on `{prefix}task:{id}`.
 

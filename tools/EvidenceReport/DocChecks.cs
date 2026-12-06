@@ -70,6 +70,20 @@ public static partial class DocChecks
     return missing.ToList();
   }
 
+  /// <summary>Reverse check: defined test ids in <paramref name="tests"/> that do not appear in the matrix document.</summary>
+  public static IReadOnlyList<string> UndocumentedInMatrix(string matrixPath, IReadOnlyDictionary<string, TestRef> tests)
+  {
+    if (!File.Exists(matrixPath))
+      return tests.Keys.OrderBy(id => id, StringComparer.Ordinal).ToList();
+
+    var text = File.ReadAllText(matrixPath);
+    var documented = new HashSet<string>(IdPattern().Matches(text).Select(match => match.Value), StringComparer.Ordinal);
+    return tests.Keys
+      .Where(id => !documented.Contains(id))
+      .OrderBy(id => id, StringComparer.Ordinal)
+      .ToList();
+  }
+
   /// <summary>Outcome per test method name, from the trx files of the latest run folder under <paramref name="noteDir"/>.</summary>
   public static IReadOnlyDictionary<string, string> LatestResults(string noteDir)
   {

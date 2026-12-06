@@ -67,7 +67,7 @@ Các mục dưới đây được lập trong quá trình đồng bộ trước 
 
 ## 3A. Quyết định Tuần 7–9 (Approved)
 
-Các ADR dưới đây (`.ai/week-07/ADR-decisions`) do Lê Minh Phát (thành viên A) quyết định. Các tệp ADR có thể vẫn ghi "Proposed" nhưng quyết định đã được chấp nhận; trong tài liệu này chúng có trạng thái **Approved**. ADR-W8-05, W9-01 và W9-03 không có trong thư mục ADR (chỉ ảnh hưởng phần B) và không được ghi nhận ở đây. Tài liệu chịu ảnh hưởng: Protocol Specification R3, Sequence Diagrams R3, Design Diagrams R3.
+Các ADR dưới đây (`.ai/week-07/ADR-decisions`) do Lê Minh Phát (thành viên A) quyết định (gồm 9 tệp: `ADR-W7-01…04`, `ADR-W8-01…04`, `ADR-W9-02`). Các tệp ADR có thể vẫn ghi "Proposed" nhưng quyết định đã được chấp nhận; trong tài liệu này chúng có trạng thái **Approved**. Tài liệu chịu ảnh hưởng: Protocol Specification R3, Sequence Diagrams R3, Design Diagrams R3.
 
 | ADR | Quyết định | Lý do | Tài liệu chịu ảnh hưởng |
 |---|---|---|---|
@@ -108,6 +108,7 @@ Lê Minh Phát (thành viên A) uỷ quyền cho bên soạn thảo giải quy�
 | D12-07 | Test nhiều instance: hai `WebApplicationFactory<Program>` dùng chung PostgreSQL và Redis Testcontainers (trong tiến trình), cộng script chaos bash cho stack compose thật. | Test nhanh kiểu CI và drill thực tế. | Test matrix |
 | D12-08 | Phạm vi "tải" của Tuần 12 là scenario `scale-smoke` (20 Agent, 200 Task) chứng minh phân tải và không mất Task; load test thật ở Tuần 14. | Theo kế hoạch. | Kế hoạch Tuần 12, 14 |
 | D-ACK | `AgentHost` gửi `task.ack` sau khi kết quả terminal đã được xử lý (trước đó không client nào gửi, kết quả bị gửi lại sau mọi lần nối). | Đóng khoảng trống của Tuần 7. | Spec 6.6; Design D11, D13 |
+| D12-09 | **Adopted R6 — cần chủ dự án xác nhận:** giữ cạnh `submitted → failed` cho hai nguyên nhân thực tế trong mã nguồn: (1) lỗi dispatch tới target (`TARGET_UNAVAILABLE`, `retryable: true`) và (2) quá hạn `deadlineAt` trước khi chuyển sang `working` (`TASK_TIMEOUT`, `retryable: false`); chỉ bỏ nguyên nhân Policy reject theo OD-3. | Khớp hành vi thực tế của `TaskService` và `TaskTimeoutWorker`, dù bản T-11 ban đầu nêu "xoá cạnh `submitted → failed`". | Spec 3.1; Design D15; `sync-report-week-12.md` §3 |
 
 
 ## 4. Vấn đề còn mở (Open) và các mục đã giải quyết
@@ -127,7 +128,7 @@ Lê Minh Phát (thành viên A) uỷ quyền cho bên soạn thảo giải quy�
 |---|---|---|---|
 | OP-4 | Cơ chế xoay vòng/khôi phục Agent API key; hỗ trợ JWT. | Ngoài phạm vi MVP. | Sau MVP |
 
-Không có quyết định mới nào ở R6 cần nhóm xác nhận thêm: toàn bộ mục 3B đã được uỷ quyền.
+Quyết định duy nhất ở R6 cần chủ dự án xác nhận là **D12-09** (giữ cạnh `submitted → failed` cho lỗi dispatch và quá hạn trước `working`, xem `sync-report-week-12.md` §3); toàn bộ các mục còn lại trong mục 3B đã được uỷ quyền.
 
 ## 5. Lịch sử sửa đổi
 
