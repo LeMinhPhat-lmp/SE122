@@ -1,0 +1,498 @@
+[
+  {
+    "jobId": "job-001",
+    "title": "Backend Engineer",
+    "company": "Acme",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "backend",
+      "dotnet",
+      "csharp",
+      "postgresql"
+    ],
+    "summary": "Builds APIs."
+  },
+  {
+    "jobId": "job-002",
+    "title": "DevOps Engineer",
+    "company": "Acme",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "devops",
+      "docker",
+      "kubernetes",
+      "ci-cd"
+    ],
+    "summary": "Maintains build and deployment pipelines."
+  },
+  {
+    "jobId": "job-003",
+    "title": "Frontend Developer",
+    "company": "Acme",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "frontend",
+      "react",
+      "typescript"
+    ],
+    "summary": "Builds the customer web application."
+  },
+  {
+    "jobId": "job-004",
+    "title": "QA Automation Engineer",
+    "company": "Acme",
+    "location": "Hanoi",
+    "tags": [
+      "qa",
+      "testing",
+      "selenium"
+    ],
+    "summary": "Automates regression tests for web products."
+  },
+  {
+    "jobId": "job-005",
+    "title": "Senior .NET Engineer",
+    "company": "Globex Software",
+    "location": "Hanoi",
+    "tags": [
+      "backend",
+      "dotnet",
+      "csharp",
+      "azure"
+    ],
+    "summary": "Designs services for enterprise customers."
+  },
+  {
+    "jobId": "job-006",
+    "title": "Cloud Architect",
+    "company": "Globex Software",
+    "location": "Singapore",
+    "tags": [
+      "cloud",
+      "azure",
+      "architecture",
+      "kubernetes"
+    ],
+    "summary": "Defines cloud reference architectures."
+  },
+  {
+    "jobId": "job-007",
+    "title": "Data Engineer",
+    "company": "Globex Software",
+    "location": "Singapore",
+    "tags": [
+      "data",
+      "python",
+      "spark",
+      "airflow"
+    ],
+    "summary": "Builds batch data pipelines."
+  },
+  {
+    "jobId": "job-008",
+    "title": "Product Manager",
+    "company": "Globex Software",
+    "location": "Singapore",
+    "tags": [
+      "product",
+      "agile",
+      "roadmap"
+    ],
+    "summary": "Owns the roadmap of a developer product."
+  },
+  {
+    "jobId": "job-009",
+    "title": "Backend Developer",
+    "company": "Initech Vietnam",
+    "location": "Da Nang",
+    "tags": [
+      "backend",
+      "dotnet",
+      "sql",
+      "microservices"
+    ],
+    "summary": "Develops microservices for client projects."
+  },
+  {
+    "jobId": "job-010",
+    "title": "Business Analyst",
+    "company": "Initech Vietnam",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "analysis",
+      "sql",
+      "documentation"
+    ],
+    "summary": "Gathers requirements and writes specifications."
+  },
+  {
+    "jobId": "job-011",
+    "title": "Java Developer",
+    "company": "Initech Vietnam",
+    "location": "Hanoi",
+    "tags": [
+      "backend",
+      "java",
+      "spring"
+    ],
+    "summary": "Maintains Spring based back office systems."
+  },
+  {
+    "jobId": "job-012",
+    "title": "Support Engineer",
+    "company": "Initech Vietnam",
+    "location": "Da Nang",
+    "tags": [
+      "support",
+      "linux",
+      "sql"
+    ],
+    "summary": "Investigates production incidents for clients."
+  },
+  {
+    "jobId": "job-013",
+    "title": "Data Scientist",
+    "company": "Umbrella Analytics",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "data",
+      "python",
+      "machine-learning"
+    ],
+    "summary": "Builds predictive models for retail clients."
+  },
+  {
+    "jobId": "job-014",
+    "title": "BI Developer",
+    "company": "Umbrella Analytics",
+    "location": "Hanoi",
+    "tags": [
+      "data",
+      "sql",
+      "power-bi",
+      "tableau"
+    ],
+    "summary": "Creates dashboards and reports."
+  },
+  {
+    "jobId": "job-015",
+    "title": "ML Engineer",
+    "company": "Umbrella Analytics",
+    "location": "Singapore",
+    "tags": [
+      "machine-learning",
+      "python",
+      "mlops"
+    ],
+    "summary": "Deploys and monitors machine learning models."
+  },
+  {
+    "jobId": "job-016",
+    "title": "Analytics Engineer",
+    "company": "Umbrella Analytics",
+    "location": "Bangkok",
+    "tags": [
+      "data",
+      "sql",
+      "dbt",
+      "python"
+    ],
+    "summary": "Models warehouse data for analysts."
+  },
+  {
+    "jobId": "job-017",
+    "title": "Fleet Software Engineer",
+    "company": "Stark Logistics",
+    "location": "Bangkok",
+    "tags": [
+      "backend",
+      "go",
+      "kafka"
+    ],
+    "summary": "Builds event driven fleet tracking services."
+  },
+  {
+    "jobId": "job-018",
+    "title": "Warehouse Systems Developer",
+    "company": "Stark Logistics",
+    "location": "Kuala Lumpur",
+    "tags": [
+      "backend",
+      "dotnet",
+      "sql",
+      "integration"
+    ],
+    "summary": "Develops warehouse management integrations."
+  },
+  {
+    "jobId": "job-019",
+    "title": "Mobile Developer",
+    "company": "Stark Logistics",
+    "location": "Bangkok",
+    "tags": [
+      "mobile",
+      "kotlin",
+      "android"
+    ],
+    "summary": "Builds the driver mobile application."
+  },
+  {
+    "jobId": "job-020",
+    "title": "Site Reliability Engineer",
+    "company": "Stark Logistics",
+    "location": "Kuala Lumpur",
+    "tags": [
+      "sre",
+      "kubernetes",
+      "linux",
+      "observability"
+    ],
+    "summary": "Keeps logistics platforms available."
+  },
+  {
+    "jobId": "job-021",
+    "title": "Payments Backend Engineer",
+    "company": "Wayne Digital",
+    "location": "Singapore",
+    "tags": [
+      "backend",
+      "java",
+      "kafka",
+      "payments"
+    ],
+    "summary": "Builds payment processing services."
+  },
+  {
+    "jobId": "job-022",
+    "title": "Fintech .NET Developer",
+    "company": "Wayne Digital",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "backend",
+      "dotnet",
+      "csharp",
+      "payments"
+    ],
+    "summary": "Develops wallet and transfer services."
+  },
+  {
+    "jobId": "job-023",
+    "title": "Security Engineer",
+    "company": "Wayne Digital",
+    "location": "Singapore",
+    "tags": [
+      "security",
+      "networking",
+      "cloud"
+    ],
+    "summary": "Reviews and hardens payment infrastructure."
+  },
+  {
+    "jobId": "job-024",
+    "title": "Frontend Engineer",
+    "company": "Wayne Digital",
+    "location": "Hanoi",
+    "tags": [
+      "frontend",
+      "angular",
+      "typescript"
+    ],
+    "summary": "Builds the merchant portal."
+  },
+  {
+    "jobId": "job-025",
+    "title": "Platform Engineer",
+    "company": "Hooli Labs",
+    "location": "Singapore",
+    "tags": [
+      "platform",
+      "kubernetes",
+      "terraform",
+      "go"
+    ],
+    "summary": "Operates the internal developer platform."
+  },
+  {
+    "jobId": "job-026",
+    "title": "Search Backend Engineer",
+    "company": "Hooli Labs",
+    "location": "Hanoi",
+    "tags": [
+      "backend",
+      "python",
+      "elasticsearch"
+    ],
+    "summary": "Improves relevance and latency of search."
+  },
+  {
+    "jobId": "job-027",
+    "title": "Full Stack Developer",
+    "company": "Hooli Labs",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "fullstack",
+      "react",
+      "node"
+    ],
+    "summary": "Builds internal tools end to end."
+  },
+  {
+    "jobId": "job-028",
+    "title": "Technical Writer",
+    "company": "Hooli Labs",
+    "location": "Da Nang",
+    "tags": [
+      "documentation",
+      "technical-writing"
+    ],
+    "summary": "Writes developer documentation."
+  },
+  {
+    "jobId": "job-029",
+    "title": "Storage Engineer",
+    "company": "Pied Piper Cloud",
+    "location": "Hanoi",
+    "tags": [
+      "backend",
+      "rust",
+      "storage"
+    ],
+    "summary": "Builds the storage engine."
+  },
+  {
+    "jobId": "job-030",
+    "title": "Cloud Backend Engineer",
+    "company": "Pied Piper Cloud",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "backend",
+      "dotnet",
+      "docker",
+      "aws"
+    ],
+    "summary": "Builds control plane services."
+  },
+  {
+    "jobId": "job-031",
+    "title": "DevRel Engineer",
+    "company": "Pied Piper Cloud",
+    "location": "Singapore",
+    "tags": [
+      "devrel",
+      "documentation",
+      "community"
+    ],
+    "summary": "Creates samples and talks for developers."
+  },
+  {
+    "jobId": "job-032",
+    "title": "ERP Developer",
+    "company": "Vandelay Systems",
+    "location": "Kuala Lumpur",
+    "tags": [
+      "backend",
+      "dotnet",
+      "sql",
+      "erp"
+    ],
+    "summary": "Customizes ERP modules for customers."
+  },
+  {
+    "jobId": "job-033",
+    "title": "Implementation Consultant",
+    "company": "Vandelay Systems",
+    "location": "Bangkok",
+    "tags": [
+      "consulting",
+      "erp",
+      "sql"
+    ],
+    "summary": "Configures ERP systems at customer sites."
+  },
+  {
+    "jobId": "job-034",
+    "title": "UX Designer",
+    "company": "Vandelay Systems",
+    "location": "Hanoi",
+    "tags": [
+      "design",
+      "figma",
+      "ux"
+    ],
+    "summary": "Designs ERP user interfaces."
+  },
+  {
+    "jobId": "job-035",
+    "title": "Data Engineer",
+    "company": "Soylent Data",
+    "location": "Da Nang",
+    "tags": [
+      "data",
+      "python",
+      "airflow",
+      "sql"
+    ],
+    "summary": "Builds pipelines for client warehouses."
+  },
+  {
+    "jobId": "job-036",
+    "title": "Database Administrator",
+    "company": "Soylent Data",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "database",
+      "postgresql",
+      "sql",
+      "linux"
+    ],
+    "summary": "Administers PostgreSQL clusters."
+  },
+  {
+    "jobId": "job-037",
+    "title": "Robotics Software Engineer",
+    "company": "Cyberdyne Robotics",
+    "location": "Singapore",
+    "tags": [
+      "robotics",
+      "cpp",
+      "python"
+    ],
+    "summary": "Writes motion planning software."
+  },
+  {
+    "jobId": "job-038",
+    "title": "Embedded Engineer",
+    "company": "Cyberdyne Robotics",
+    "location": "Bangkok",
+    "tags": [
+      "embedded",
+      "cpp",
+      "c"
+    ],
+    "summary": "Writes firmware for robot controllers."
+  },
+  {
+    "jobId": "job-039",
+    "title": "Integration Engineer",
+    "company": "Loopback Industries",
+    "location": "Ho Chi Minh City",
+    "tags": [
+      "loopback",
+      "integration",
+      "backend"
+    ],
+    "summary": "Connects internal systems together."
+  },
+  {
+    "jobId": "job-040",
+    "title": "Integration Analyst",
+    "company": "Loopback Industries",
+    "location": "Hanoi",
+    "tags": [
+      "loopback",
+      "integration",
+      "analysis"
+    ],
+    "summary": "Maps data between internal systems."
+  }
+]

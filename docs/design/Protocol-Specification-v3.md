@@ -1,7 +1,7 @@
 # AERS — Protocol Specification v1.0
 
 **Đề tài:** Phát triển hệ thống backend cho Agent-to-Agent Runtime (AERS)
-**Trạng thái:** Final — Deliverable chính thức Tuần 2 (Thiết kế Protocol); Revision R3 (đồng bộ Tuần 7; R2 là đồng bộ trước Tuần 4; xem mục “Lịch sử sửa đổi” ở cuối tài liệu)
+**Trạng thái:** Final — Deliverable chính thức Tuần 2 (Thiết kế Protocol); Revision R6 (đồng bộ Tuần 10–12; R3 là đồng bộ Tuần 7, R2 là đồng bộ trước Tuần 4; xem mục “Lịch sử sửa đổi” ở cuối tài liệu)
 **Phiên bản protocol:** 1.0. Hậu tố `-v3` trong tên tệp là chỉ số của bộ tài liệu, không phải phiên bản protocol.
 **Chuẩn schema:** JSON Schema Draft 2020-12
 **Validator:** `JsonSchema.Net`
@@ -310,9 +310,17 @@ Hệ quả sau khi deregister:
 | `GET /agents/{id}` | `X-Api-Key` | — | `200` + `AgentDetailResponse` | 401, 403 (`DOMAIN_FORBIDDEN`), 404 |
 | `GET /agents` | `X-Api-Key` | query `domain`, `capability`, `onlineOnly` | `200` + `AgentDiscoveryResult` | 401, 403 — *triển khai ở Tuần 5* |
 | `GET /agents/{id}/capabilities` | `X-Api-Key` | — | `200` + danh sách `Capability` | 401, 403, 404 — *triển khai ở Tuần 5* |
-| `GET /health` | không | — | `200` khi PostgreSQL và Redis khả dụng | `503` |
+| `GET /health` | không | — | `200` `{ "status": "healthy", "instance": "<id>" }` khi PostgreSQL và Redis khả dụng | `503` `{ "status": "unhealthy", "instance": "<id>" }` |
 
 Giá trị `{id}` không phải UUID hợp lệ: `400 VALIDATION_ERROR`.
+
+### 2.4. Định danh instance trên HTTP (R6)
+
+Mỗi instance AERS có một định danh cố định `Aers:Instance:Id` (ví dụ `aers-1`, `aers-2`; mục 13). Định danh này phục vụ chẩn đoán và không thuộc giao thức Task:
+
+- Mọi response HTTP, kể cả `401`, `404` và `500` do exception handler tạo, mang header `X-Aers-Instance: <id>`. Header có thể tắt bằng `Aers:Instance:ExposeHeader = false`; khi đó `GET /health` vẫn trả trường `instance`.
+- `GET /health` luôn trả trường `instance` (cả `200` lẫn `503`). Body chỉ có hai trường `status` và `instance`.
+- Client không được dựa vào header này cho logic nghiệp vụ; đây là bằng chứng phân tải khi đứng sau load balancer.
 
 ---
 
@@ -328,8 +336,7 @@ Giá trị `{id}` không phải UUID hợp lệ: `400 VALIDATION_ERROR`.
 }
 ```
 
-Lifecycle: `submitted → working → completed` hoặc `submitted → working → failed`. Một số điều kiện
-Policy reject có thể khiến Task chuyển thẳng `submitted → failed`.
+Lifecycle: `submitted → working → completed` hoặc `submitted → working → failed`. Từ R6 (quyết định OD-3): **một request bị Policy từ chối không tạo Task** — AERS trả lỗi cho caller và ghi audit `policy.rejected` (mục 6.5, 9.4). Cạnh `submitted → failed` chỉ còn hai nguyên nhân: Task quá hạn khi chưa được relay và không relay được tới target lúc dispatch (bảng bên dưới).
 
 Từ R3, các chuyển trạng thái do AERS chủ động gây ra đều là compare-and-set trên PostgreSQL (chỉ một bên thắng):
 
@@ -674,6 +681,27 @@ Phản hồi là `EnvelopeAck` với `accepted = true`, `taskId` và `status` c�
 
 **Gửi lại.** Khi một Agent nối SignalR, AERS (không nằm trên đường kết nối) gửi lại `task.result` cho các Task terminal của Agent đó có `acknowledgedAt = null`, sắp theo `(completedAt, taskId)`, tối đa `RedeliveryBatchSize` (100) mỗi lần nối. Giao **ít nhất một lần**: cùng một kết quả có thể đến nhiều lần (push trực tiếp chen với gửi lại, hoặc nối lại liên tiếp) cho tới khi caller gửi `task.ack`; client xử lý `task.result` idempotent theo `taskId`. `task.invoke` và `task.status_event` không bao giờ được gửi lại.
 
+**Điều kiện gửi lại (R6, theo triển khai).** Cơ sở duy nhất là cột `tasks.acknowledged_at` trong PostgreSQL: Task terminal của caller có `acknowledged_at = null` được gửi lại sau mỗi lần nối. AERS **không** dùng kho "chưa giao" trong Redis; `TaskRuntimeState` chỉ ghi (mục 6.4). Việc gửi lại chạy trên instance đang nhận kết nối và chỉ đọc PostgreSQL, nên hoạt động giống nhau ở mọi instance.
+
+**Quy tắc phía client.** Một client tương thích phải:
+
+1. xử lý `task.result` idempotent theo `taskId` (bỏ qua bản sao đã xử lý);
+2. gửi `task.ack` **sau khi** mã của caller đã xử lý xong kết quả terminal (không ack khi mới nhận), và chỉ cho Task do chính nó là caller;
+3. coi `task.ack` là idempotent: gửi lại sau reconnect vẫn hợp lệ, không bao giờ chờ phản hồi để tiếp tục;
+4. sau khi nối lại không giả định kết quả đã mất: kết quả chưa ack sẽ đến lại, hoặc đọc bằng `GET /tasks/{taskId}` (mục 7).
+
+Sau `task.ack`, kết quả không bao giờ được gửi lại cho Agent đó.
+
+### 6.7. Phương thức hub `Whoami` (R6, chẩn đoán)
+
+Ngoài `Send` (nhận `TaskEnvelope`), hub `/hubs/agent` có phương thức chẩn đoán `Whoami()` — yêu cầu xác thực như mọi kết nối hub, không tham số, không tác dụng phụ, **không thuộc giao thức Task**. Trả về instance đang phục vụ kết nối:
+
+```json
+{ "instanceId": "aers-2", "connectionId": "<connection id của SignalR>" }
+```
+
+`instanceId` bằng `Aers:Instance:Id` và bằng `instanceId` trong ánh xạ kết nối của Agent (mục 13.3). Client dùng nó để ghi nhận kết nối nằm trên instance nào (ví dụ scale-smoke); không dùng cho định tuyến.
+
 ---
 
 ## 7. Task Query API (REST)
@@ -759,7 +787,7 @@ Nguyên tắc bất biến: `agentId` của caller **luôn** được suy ra t�
 
 ### 8.4. Kết nối SignalR
 
-Agent sử dụng cùng Agent API key để xác thực kết nối SignalR. Cách truyền credential tại bước thiết lập kết nối (header hoặc cơ chế tương đương) được chốt khi triển khai Hub ở Tuần 6.
+Agent sử dụng cùng Agent API key để xác thực kết nối SignalR (quyết định OP-1, chốt từ Tuần 6): header `X-Api-Key` trên request negotiate và trên request nâng cấp transport. Key không bao giờ đọc từ query string và không được log. Credential thiếu, sai, bị thu hồi hoặc là registration key bị từ chối `401` trước khi kết nối tồn tại. Client chạy sau load balancer dùng WebSocket thuần (bỏ qua negotiate) vẫn gửi header trên request nâng cấp.
 
 ### 8.5. Xử lý lỗi xác thực
 
@@ -859,6 +887,20 @@ Toàn bộ tham số dưới đây được cấu hình qua `appsettings`, khôn
 | `Tasks.RuntimeStateTerminalTtlSeconds` | **60** |
 | `Tasks.RedeliveryBatchSize` | **100** |
 | `Tasks.TargetDisconnectGraceSeconds` | **30** |
+| `Tasks.DefaultTaskTimeoutSeconds` | **300** (khoá cấu hình thực tế; bản sao của `DefaultTaskTimeoutSeconds` ở đầu bảng) |
+| `Tasks.MaxInputBytes` | **262144** |
+| `Tasks.MaxOutputBytes` | **262144** |
+| `Relay.MaxMessageBytes` | **1048576** |
+| `Discovery.DefaultPageSize` / `Discovery.MaxPageSize` | **50** / **100** |
+| `Redis.ConnectionString` | `localhost:6379` (đặt theo môi trường) |
+| `Redis.UseBackplane` | **true** — bật SignalR Redis backplane (mục 13.1) |
+| `Instance.Id` | Bắt buộc cố định theo từng instance khi chạy nhiều instance (`aers-1`, `aers-2`); rỗng thì dùng tên máy |
+| `Instance.ExposeHeader` | **true** — gắn `X-Aers-Instance` vào mọi response (mục 2.4) |
+| `Instance.LivenessIntervalSeconds` | **5** |
+| `Instance.LivenessTtlSeconds` | **15** (phải lớn hơn chu kỳ; kiểm tra khi khởi động) |
+| `Instance.GracefulShutdownCleanup` | **true** — `false` chỉ dùng để mô phỏng crash trong test/drill |
+
+Mọi giá trị số của `Instance.*` phải ≥ 1 và `LivenessTtlSeconds > LivenessIntervalSeconds`; cấu hình sai làm ứng dụng không khởi động (`ValidateOnStart`).
 
 ### 9.4. Thứ tự kiểm tra Policy
 
@@ -890,7 +932,9 @@ Cycle OK?
 Tạo Task + Relay
 ```
 
-Mọi từ chối từ bước rate limit trở đi ghi audit `policy.rejected { errorCode }` và không tạo Task. Request bị từ chối ở bước sau rate limit vẫn đã tiêu một đơn vị quota.
+Mọi từ chối từ bước rate limit trở đi ghi audit `policy.rejected { errorCode }` và không tạo Task (kết luận OD-3). Request bị từ chối ở bước sau rate limit vẫn đã tiêu một đơn vị quota.
+
+**Lệch so với thứ tự cũ của mục 9.4 (R2).** R2 đặt rate limit sau bước kiểm tra `input` và coi "Authenticated → Agent exists → Domain → Capability → Input → Rate limit → Depth → Cycle" là thứ tự chuẩn. Triển khai (và R3 từ ADR-W8-01) đưa rate limit lên ngay sau khi caller hợp lệ, **trước** khi tra target. Lý do: request bị từ chối sớm không tốn truy vấn cơ sở dữ liệu, và một Agent không thể dò target/capability bằng cách gửi hàng loạt request mà không tiêu quota. Đánh đổi: request bị từ chối ở các bước sau (domain, capability, input, depth, cycle) vẫn tiêu một đơn vị quota. Thứ tự trên là thứ tự duy nhất có hiệu lực.
 
 ---
 
@@ -937,7 +981,7 @@ Một background worker chạy trên **mọi instance** (chu kỳ `TimeoutScanIn
 
 ### 11.2. Target mất kết nối
 
-Khi kết nối SignalR của một Agent đóng và đó vẫn là kết nối hiện tại trong registry, AERS ghi thời điểm ngắt vào Redis sorted set `{prefix}disconnected` (member `agentId`, score unix mili-giây); kết nối mới của Agent xoá dấu này. AERS **không** fail Task ngay vì target có thể nối lại và vẫn trả kết quả. Sau `TargetDisconnectGraceSeconds` (30 giây) mà Agent vẫn không có kết nối, worker chuyển mọi Task `working` có target là Agent đó sang `failed` với `TARGET_UNAVAILABLE` (`retryable: true`) bằng compare-and-set, rồi push cho caller. Một `task.result` đến trước thắng; đến sau nhận `TASK_STATE_CONFLICT`. Mất dấu Redis chỉ khiến Task kết thúc bằng `TASK_TIMEOUT`. Caller mất kết nối không ảnh hưởng Task của nó: kết quả được gửi lại khi nối lại (mục 6.6).
+Khi kết nối SignalR của một Agent đóng và đó vẫn là kết nối hiện tại trong registry, AERS ghi thời điểm ngắt vào Redis sorted set `{prefix}disconnected` (member `agentId`, score unix mili-giây); kết nối mới của Agent xoá dấu này. AERS **không** fail Task ngay vì target có thể nối lại và vẫn trả kết quả. Sau `TargetDisconnectGraceSeconds` (30 giây) mà Agent vẫn không có kết nối, worker chuyển mọi Task `working` có target là Agent đó sang `failed` với `TARGET_UNAVAILABLE` (`retryable: true`) bằng compare-and-set, rồi push cho caller. Một `task.result` đến trước thắng; đến sau nhận `TASK_STATE_CONFLICT`. Mất dấu Redis chỉ khiến Task kết thúc bằng `TASK_TIMEOUT`. Caller mất kết nối không ảnh hưởng Task của nó: kết quả được gửi lại khi nối lại (mục 6.6). Với instance chết thay vì kết nối đơn lẻ, xem mục 13.4–13.5.
 
 ---
 
@@ -980,7 +1024,17 @@ change.
 | `TASK_NOT_FOUND` | `taskId` không tồn tại (khi gọi `GET /tasks/{taskId}`) |
 | `TASK_ACCESS_FORBIDDEN` | Task tồn tại nhưng caller không phải bên tham gia Task đó |
 | `AGENT_ACCESS_FORBIDDEN` | Agent thao tác (heartbeat, deregister) lên Agent khác với chính mình |
+| `TASK_STATE_CONFLICT` | `task.result`/`task.ack` không hợp lệ với trạng thái hiện tại của Task (đến muộn, hoặc ack Task chưa terminal) |
 | `INTERNAL_ERROR` | Lỗi hệ thống không xác định |
+
+Hai mã dưới đây **không do AERS phát sinh**; chúng là quy ước ở mức Agent (mục 12.4) và client:
+
+| Mã | Tình huống |
+|---|---|
+| `UPSTREAM_FAILED` | Agent hoàn tất Task của mình ở trạng thái `failed` vì một Task con bị từ chối hoặc kết thúc `failed` (quy ước của Reference Agent) |
+| `CHILD_CALL_FAILED` | Phía client: lời gọi Task con ném exception không lường trước |
+
+`CAPABILITY_NOT_FOUND` cũng được Reference Agent dùng ở phía client khi discovery không tìm thấy Agent online nào có capability cần gọi; trường hợp này không có request nào tới AERS.
 
 ### 12.3. Ánh xạ mã lỗi sang HTTP status
 
@@ -1006,6 +1060,86 @@ Mọi response lỗi có body là `Error` (mục 12.1) với `Content-Type: appl
 | `DEPTH_EXCEEDED` | `{ "maxDepth": 5, "depth": 6 }` | `false` |
 | `CYCLE_DETECTED` | `{ "rootTaskId": "<uuid>" }` — không trả `ancestorChain` | `false` |
 | `INTERNAL_ERROR` do dịch vụ runtime không khả dụng | không có | `true` |
+
+### 12.4. Quy ước mức Agent: `UPSTREAM_FAILED` (R6)
+
+AERS không biết một Task con "thuộc nghiệp vụ nào"; việc lan truyền lỗi dọc chuỗi do Agent tự làm. Các Reference Agent tuân theo quy ước sau (không bắt buộc với Agent khác, không được AERS kiểm tra):
+
+- Khi Task con bị từ chối lúc tạo hoặc kết thúc `failed`, Agent hoàn tất Task của chính mình `failed` với `error.code = "UPSTREAM_FAILED"`, `retryable = false` và
+
+```json
+{
+  "capability": "<capability của Agent đang trả lỗi>",
+  "childCode": "<mã lỗi của Task con>",
+  "childTaskId": "<uuid của Task con hoặc null>"
+}
+```
+
+- `childTaskId` là `null` khi Task con bị từ chối trước khi Task tồn tại (ví dụ `CYCLE_DETECTED`, `DEPTH_EXCEEDED`). Nguyên nhân gốc tìm được bằng cách đi theo `childTaskId` qua `GET /tasks/{id}`: tầng có `childTaskId = null` và `childCode` là mã từ chối chính là nơi xảy ra lỗi.
+- Agent không bao giờ biến lỗi của Task con thành kết quả `completed`.
+- **Ngoại lệ có giới hạn của Job Search:** bước làm giàu thông tin công ty bỏ qua Task con thất bại thông thường (timeout, target không sẵn sàng, validation, exception) và vẫn hoàn tất. Ngoại lệ này **không** áp dụng cho từ chối bảo vệ: `CYCLE_DETECTED` hoặc `DEPTH_EXCEEDED`, trực tiếp hoặc qua `UPSTREAM_FAILED` có `details.childCode` là một trong hai mã đó. Từ chối bảo vệ luôn được lan truyền để tới được caller gốc.
+
+---
+
+## 13. Triển khai nhiều instance (R6, bắt buộc tuân thủ)
+
+Chương này là quy tắc chuẩn cho việc chạy từ hai instance AERS trở lên dùng chung PostgreSQL và Redis phía sau một load balancer. Nguồn: quyết định A86–A94 của lô Tuần 10–12.
+
+### 13.1. Backplane
+
+- Các instance dùng SignalR Redis backplane (gói `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, cùng dòng phiên bản `10.0.x` với các gói `Microsoft.AspNetCore.*`). Tiền tố kênh: `{Redis.KeyPrefix}signalr`.
+- Điều khiển bằng `Aers:Redis:UseBackplane` (mặc định `true`). Khi `false`, một message gửi tới kết nối đang nằm ở **instance khác** bị SignalR bỏ qua âm thầm và Task kết thúc bằng `TASK_TIMEOUT`; cấu hình này chỉ dành cho chạy một instance và cho test chứng minh điều đó.
+- Backplane là đường chuyển message giữa instance; nguồn sự thật của Task vẫn là PostgreSQL (ADR-W7-01).
+
+### 13.2. Định danh instance
+
+`Aers:Instance:Id` cố định theo từng instance (`aers-1`, `aers-2`), không bao giờ ngẫu nhiên: việc dọn ánh xạ khi khởi động và khoá liveness (13.3) dựa vào định danh ổn định. Hai instance dùng cùng `Id` là cấu hình sai. Định danh được trả ở header `X-Aers-Instance`, `GET /health` và `Whoami` (mục 2.4, 6.7).
+
+### 13.3. Liveness và ánh xạ kết nối cũ
+
+- Mỗi instance ghi khoá `{prefix}instance:{Id}:alive` = `1` với TTL `LivenessTtlSeconds` (15 giây), làm mới mỗi `LivenessIntervalSeconds` (5 giây). Khoá đầu tiên được ghi trước khi web server nhận kết nối, nên không có kết nối nào được gắn trước khi instance của nó "sống".
+- Ánh xạ kết nối `{prefix}conn:{agentId}` chứa `{ connectionId, instanceId }`. `ResolveAsync` trả "không có kết nối" nếu `instanceId` của ánh xạ không còn khoá alive; ánh xạ cũ bị xoá lười biếng bằng compare-and-delete theo `connectionId` (ánh xạ của instance còn sống không bao giờ bị đụng tới). Hệ quả: Task mới gửi tới target nằm trên instance đã chết thất bại ngay với `TARGET_UNAVAILABLE`, thay vì gửi vào khoảng không.
+- Khi khởi động, instance xoá mọi ánh xạ mang `instanceId` của chính nó (dọn dấu vết lần chạy trước).
+- Mỗi chu kỳ liveness, instance gắn lại ánh xạ còn thiếu của các kết nối đang sống trên nó (ví dụ sau khi Redis mất dữ liệu do khởi động lại); không bao giờ ghi đè ánh xạ đang trỏ tới một kết nối khác.
+
+### 13.4. Dừng có kiểm soát
+
+Khi nhận tín hiệu dừng, trước khi SignalR đóng kết nối: (1) xoá khoá alive của instance; (2) giải phóng từng ánh xạ cục bộ bằng compare-and-delete **và ghi dấu ngắt kết nối** (mục 11.2) để ân hạn `TargetDisconnectGraceSeconds` vẫn áp dụng cho target nối lại ở instance khác; (3) dọn ánh xạ còn lại của instance; (4) SignalR đóng kết nối. `Aers:Instance:GracefulShutdownCleanup = false` bỏ qua các bước này để mô phỏng crash.
+
+### 13.5. Ngữ nghĩa khi có sự cố
+
+| Sự cố | Hành vi bắt buộc | Giới hạn đã biết |
+|---|---|---|
+| Instance giữ target chết khi target đang `working` | Target nối lại qua load balancer (instance khác) và vẫn có thể trả kết quả. Nếu không nối lại trong `TargetDisconnectGraceSeconds` thì `TARGET_UNAVAILABLE` (worker ở bất kỳ instance nào). Instance chết đột ngột không để lại dấu ngắt kết nối, nên target không quay lại thì Task kết thúc bằng `TASK_TIMEOUT`. | `task.invoke` đang bay lúc instance chết có thể mất (SignalR không có biên nhận giao tin); Task kết thúc bằng timeout. `task.invoke` không được gửi lại sau reconnect của target. |
+| Instance giữ caller chết khi caller đang chờ | Kết quả đã lưu ở PostgreSQL; khi caller nối lại, kết quả chưa ack được gửi lại (mục 6.6); `GET /tasks/{id}` hoạt động qua mọi instance. | Giao ít nhất một lần; client phải khử trùng. |
+| Instance không chết nhưng không làm mới liveness quá TTL | Kết nối của nó tạm không tới được cho đến lần sửa ánh xạ kế tiếp (≤ `LivenessIntervalSeconds`). | — |
+| Redis khởi động lại | Ánh xạ và khoá liveness biến mất; liveness trở lại sau một chu kỳ, ánh xạ trở lại ở lượt sửa kế tiếp (≤ 5 giây mỗi bước). Agent không phải nối lại. Trạng thái Task nguyên vẹn (PostgreSQL). | Khoảng ngắn các request tới target trả `TARGET_UNAVAILABLE`. |
+| PostgreSQL ngừng | Request thất bại `500`; dữ liệu đã commit không mất. | — |
+
+### 13.6. Load balancer và client
+
+- Load balancer round-robin, không sticky session; location của hub không retry upstream. Client chạy sau load balancer dùng `WebSocketsOnly` (mặc định `true`: transport WebSocket, bỏ qua negotiate).
+- Client phải thử nối lại vô hạn: lịch ngắt quãng ngắn ban đầu rồi mỗi 10 giây mãi mãi; một Agent phải sống sót qua một lần mất dịch vụ hoàn toàn. Việc gắn ánh xạ diễn ra ở `OnConnectedAsync` của instance nhận kết nối.
+- Bộ timeout worker chạy trên mọi instance và an toàn nhờ compare-and-set (mục 11.1); quota rate limit dùng chung qua Redis (mục 10).
+
+### 13.7. Khởi tạo cơ sở dữ liệu
+
+Tham số dòng lệnh `--migrate-only` áp dụng migration rồi thoát với mã `0`/`1` mà không khởi động web host. Trong triển khai nhiều instance, một dịch vụ một lần (`migrator`) chạy lệnh này; các instance chỉ khởi động sau khi nó thành công (quyết định A9, D12-05).
+
+---
+
+## 14. Hợp đồng Reference Agent — domain JobHunt (R6)
+
+Các Reference Agent là **Agent bên ngoài** (không thuộc AERS, không có kiến thức domain trong server). Hợp đồng chuẩn của chúng là các Agent Card đã đóng băng trong `agents/jobhunt/*.agent-card.json` (A75); bảng schema mặc định cũ trong tài liệu giao việc chỉ là phương án dự phòng và **không còn hiệu lực**. Hành vi mang tính xác định (không ngẫu nhiên, không đồng hồ, không mạng) trên dữ liệu mẫu nhúng sẵn:
+
+| Agent | Capability | Đầu vào | Đầu ra |
+|---|---|---|---|
+| Company Research | `research_company` | `companyName` | `companyName`, `industry`, `sizeBand`, `summary`, `rating`; công ty lạ vẫn `completed` với `industry:"Unknown"`, `sizeBand:"small"`, `rating:0` |
+| Job Search | `search_jobs` | `keywords`, `location?`, `maxResults?` (1..20, mặc định 10) | `jobs[{jobId,title,company,location,summary}]`, `total`; tối đa 3 công ty khác nhau của trang kết quả được làm giàu bằng Task con tuần tự tới Company Research |
+| CV Analysis | `analyze_cv` | `cvText`, `jobDescription?` | `score`, `matchedSkills`, `missingSkills` (xếp thứ tự ordinal) |
+| Recommendation | `recommend_jobs` | `cvText`, `keywords`, `location?`, `maxResults?` (1..10, mặc định 5) | `recommendations[{jobId,title,company,fitScore,companyRating}]` |
+
+Đồ thị gọi (độ sâu Task trong ngoặc): caller → Recommendation (0) → { Job Search (1) → Company Research (2), CV Analysis (1) }. Recommendation tìm Job Search và CV Analysis **theo capability qua discovery**, không bao giờ theo `agentId` cố định, và chạy hai Task con **song song**. Công ty mẫu dành riêng `Loopback Industries` khiến Company Research gọi `recommend_jobs` ngược về Recommendation; AERS từ chối `CYCLE_DETECTED` và lỗi đó lan tới caller gốc theo mục 12.4.
 
 ---
 
@@ -1051,3 +1185,4 @@ Mọi response lỗi có body là `Error` (mục 12.1) với `Content-Type: appl
 | R1 | Bản Final của Tuần 2. |
 | R2 | Đồng bộ trước Tuần 4: (1) `agent-registration-response` bổ sung `apiKey`, quy định hai loại credential và header tương ứng (mục 1.4, 8); (2) bổ sung quy tắc kiểm tra AgentCardSubmission (mục 1.2.1); (3) bổ sung `agent-detail-response` và quy tắc truy cập `GET /agents/{id}` (mục 1.7–1.8); (4) làm rõ heartbeat, presence key `lastbeat`, deregistration dạng xoá mềm và bảng endpoint Registry (mục 2); (5) bổ sung trường hợp cơ sở của `ancestorChain` cho root Task (mục 4); (6) ghi nhận các trường chỉ thuộc persistence (mục 3.2); (7) bổ sung bước kiểm tra `input` theo `inputSchema` vào thứ tự Policy (mục 9.4); (8) bổ sung mã lỗi `AGENT_ACCESS_FORBIDDEN` và ánh xạ HTTP (mục 12.2–12.3); (9) bổ sung tham số cấu hình `Auth`, `RegistrationLimits`, `Redis.KeyPrefix` (mục 9.3). Chi tiết lý do: `05-decision-log-v3.md`. |
 | R3 | Đồng bộ Tuần 7: (1) thêm `task.ack`, schema `TaskAck`, push `working`, gửi lại kết quả ít nhất một lần (mục 6.2, 6.6); (2) `acknowledgedAt` chỉ thuộc persistence (mục 3.2); (3) chuyển trạng thái do timeout / mất kết nối, `TASK_STATE_CONFLICT` cho kết quả đến muộn (mục 3.1, 11); (4) deadline Task con không quá deadline cha, ân hạn mất kết nối (mục 11); (5) thứ tự Policy mới với rate limit sớm, fail-closed, key Redis và `details` của `RATE_LIMITED`/`DEPTH_EXCEEDED`/`CYCLE_DETECTED` (mục 9.4, 10, 12.3); (6) thu hồi kết nối qua Redis pub/sub, log lỗi xác thực có giới hạn tần suất (mục 8.5); (7) runtime state chỉ ghi, TTL, cờ `orphanSuspect` (mục 6.4, 6.5); (8) tham số cấu hình mới (mục 9.3). Kiểm tra `output` theo `outputSchema` chỉ là cảnh báo log, Task vẫn `completed`. Lý do: `05-decision-log-v3.md` (ADR-W7-01…W9-02). |
+| R6 | Đồng bộ Tuần 10–12 (lô gộp). File này chưa có R4/R5 riêng: các thay đổi Tuần 8–9 (ADR-W8-01…04, W9-02) đã nằm trong R3, nên R6 là bản kế tiếp sau R3. (1) Mục 2.3–2.4: `GET /health` trả `instance`, header `X-Aers-Instance`. (2) Mục 3.1: Policy từ chối không tạo Task (OD-3), cạnh `submitted → failed` chỉ còn timeout và lỗi dispatch. (3) Mục 6.6: điều kiện gửi lại dựa trên `acknowledged_at`, quy tắc client (xử lý idempotent, ack sau khi xử lý). (4) Mục 6.7: phương thức hub `Whoami`. (5) Mục 8.4: chốt cách truyền credential tại hub (`X-Api-Key`, OP-1). (6) Mục 9.3: bổ sung các tham số `Tasks.*`, `Relay`, `Discovery`, `Redis.UseBackplane`, `Instance.*`. (7) Mục 9.4: ghi nhận lệch so với thứ tự cũ (rate limit trước khi tra target). (8) Mục 12.2, 12.4: `TASK_STATE_CONFLICT`, quy ước mức Agent `UPSTREAM_FAILED`, `CHILD_CALL_FAILED`, `CAPABILITY_NOT_FOUND` phía client, ngoại lệ bảo vệ của Job Search. (9) Chương 13: triển khai nhiều instance (backplane, liveness, ánh xạ cũ, dừng có kiểm soát, bảng sự cố). (10) Chương 14: hợp đồng Reference Agent theo card đã đóng băng. Lý do: `05-decision-log-v3.md` (D10-01…D12-08, D-ACK). |

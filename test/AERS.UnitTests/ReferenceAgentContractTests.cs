@@ -72,6 +72,32 @@ public sealed class ReferenceAgentContractTests
   }
 
   [Fact]
+  public void EmbeddedReferenceAgentCardsMatchTheCardFiles()
+  {
+    var directory = Path.Combine(FindSolutionRoot(), "agents", "jobhunt");
+    var agents = AERS.ReferenceAgents.ReferenceAgentCatalog.All;
+    Assert.Equal(4, agents.Count);
+
+    foreach (var (key, factory) in agents)
+    {
+      var agent = factory();
+      using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, $"{key}.agent-card.json")));
+      var card = document.RootElement.GetProperty("agentCard");
+      Assert.Equal(card.GetProperty("name").GetString(), agent.Card.Name);
+      Assert.Equal(card.GetProperty("domain").GetString(), agent.Card.Domain);
+      Assert.Equal(card.GetProperty("description").GetString(), agent.Card.Description);
+      var capabilities = card.GetProperty("capabilities").EnumerateArray().ToList();
+      Assert.Equal(capabilities.Count, agent.Card.Capabilities.Count);
+      for (var index = 0; index < capabilities.Count; index++)
+      {
+        Assert.Equal(capabilities[index].GetProperty("name").GetString(), agent.Card.Capabilities[index].Name);
+        Assert.True(JsonElement.DeepEquals(capabilities[index].GetProperty("inputSchema"), agent.Card.Capabilities[index].InputSchema), key);
+        Assert.True(JsonElement.DeepEquals(capabilities[index].GetProperty("outputSchema"), agent.Card.Capabilities[index].OutputSchema), key);
+      }
+    }
+  }
+
+  [Fact]
   public void BrokenCardShapesAreRejectedByContractChecks()
   {
     using var inputSchema = JsonDocument.Parse("""

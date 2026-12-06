@@ -18,6 +18,8 @@ public sealed class AersAgentConnection : IAsyncDisposable
   private readonly ILogger logger;
   private readonly ConcurrentDictionary<Guid, TaskHandle> handles = new();
   private readonly ConcurrentDictionary<Guid, DateTimeOffset> completedAt = new();
+  private readonly ConcurrentDictionary<Guid, byte> acknowledged = new();
+  private readonly ConcurrentDictionary<Guid, byte> acknowledging = new();
   private readonly Dictionary<string, Func<TaskInvocation, Task<InvocationResult>>> invocationHandlers = new(StringComparer.Ordinal);
   private int disposed;
 
@@ -35,18 +37,30 @@ public sealed class AersAgentConnection : IAsyncDisposable
     this.transport = transport ?? new SignalRHubTransport(options);
     this.transport.MessageReceived += HandleMessageAsync;
     this.transport.Reconnecting += () => Disconnected?.Invoke(false);
-    this.transport.Reconnected += _ => Reconnected?.Invoke();
+    this.transport.Reconnected += _ =>
+    {
+      // A new connection session: a result that is redelivered now has to be acknowledged again.
+      acknowledged.Clear();
+      Reconnected?.Invoke();
+    };
     this.transport.Closed += HandleClosedAsync;
   }
 
   public event Action? Reconnected;
   public event Action<bool>? Disconnected;
+
+  /// <summary>Raised for every terminal <c>task.result</c> received: the task id and whether it was a duplicate.</summary>
+  public event Action<Guid, bool>? ResultReceived;
+
+  /// <summary>Raised after the server accepted the <c>task.ack</c> of a task.</summary>
+  public event Action<Guid>? Acknowledged;
   public bool IsConnected => transport.IsConnected;
 
   public async Task StartAsync(CancellationToken cancellationToken = default)
   {
     ThrowIfDisposed();
     await transport.StartAsync(cancellationToken);
+    acknowledged.Clear();
   }
 
   public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -101,6 +115,13 @@ public sealed class AersAgentConnection : IAsyncDisposable
       invocationHandlers[capability] = handler;
   }
 
+  /// <summary>Asks the hub which AERS instance serves this connection (diagnostic method <c>Whoami</c>).</summary>
+  public Task<ServerIdentity> GetServerInstanceAsync(CancellationToken cancellationToken = default)
+  {
+    EnsureConnected();
+    return transport.InvokeAsync<ServerIdentity>("Whoami", Array.Empty<object?>(), cancellationToken);
+  }
+
   public async Task<TaskQueryResult> GetTaskAsync(Guid taskId, CancellationToken cancellationToken = default)
   {
     using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(http.BaseAddress ?? throw new InvalidOperationException("HttpClient.BaseAddress is required."), $"tasks/{taskId:D}"));
@@ -125,7 +146,12 @@ public sealed class AersAgentConnection : IAsyncDisposable
       if (query.Status is "completed" or "failed")
       {
         var outcome = new TaskOutcome(query.Status, query.Output, query.Error);
-        handles.GetOrAdd(taskId, _ => new TaskHandle(taskId, query.Status)).TryComplete(outcome);
+        if (handles.GetOrAdd(taskId, _ => new TaskHandle(taskId, query.Status)).TryComplete(outcome))
+        {
+          completedAt[taskId] = timeProvider.GetUtcNow();
+          if (transport.IsConnected)
+            QueueAcknowledgement(taskId);
+        }
         return outcome;
       }
       await Task.Delay(options.ObserveInterval, timeoutSource.Token);
@@ -165,6 +191,8 @@ public sealed class AersAgentConnection : IAsyncDisposable
     if (completedAt.ContainsKey(taskId))
     {
       logger.LogDebug("Ignoring duplicate result for task {TaskId}.", taskId);
+      QueueAcknowledgement(taskId);
+      ResultReceived?.Invoke(taskId, true);
       return;
     }
     var outcome = new TaskOutcome(
@@ -173,7 +201,52 @@ public sealed class AersAgentConnection : IAsyncDisposable
       ParseError(payload));
     if (handle.TryComplete(outcome))
       completedAt[taskId] = timeProvider.GetUtcNow();
+    // The handle is completed before the acknowledgement is queued, so the caller code sees the outcome first.
+    QueueAcknowledgement(taskId);
+    ResultReceived?.Invoke(taskId, false);
     PruneCompleted();
+  }
+
+  private void QueueAcknowledgement(Guid taskId)
+  {
+    if (!options.AutoAcknowledge || acknowledged.ContainsKey(taskId) || !acknowledging.TryAdd(taskId, 0))
+      return;
+    // Never awaited inside the receive loop: waiting for the hub answer there would block the loop that delivers it.
+    _ = Task.Run(() => AcknowledgeAsync(taskId));
+  }
+
+  private async Task AcknowledgeAsync(Guid taskId)
+  {
+    try
+    {
+      await Task.Yield();
+      EnsureConnected();
+      var envelope = JsonSerializer.SerializeToElement(new
+      {
+        messageType = "task.ack",
+        correlationId = (string?)null,
+        payload = new { taskId }
+      }, AersClient.JsonOptions);
+      var answer = await transport.SendAsync(envelope);
+      if (answer.GetProperty("accepted").GetBoolean())
+      {
+        acknowledged[taskId] = 0;
+        Acknowledged?.Invoke(taskId);
+      }
+      else
+      {
+        logger.LogWarning("The server rejected the acknowledgement of task {TaskId}.", taskId);
+      }
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      // Nothing is lost: the unacknowledged result is redelivered after the next reconnect and acknowledged then.
+      logger.LogWarning(ex, "Could not acknowledge task {TaskId}.", taskId);
+    }
+    finally
+    {
+      acknowledging.TryRemove(taskId, out _);
+    }
   }
 
   private void HandleStatus(JsonElement payload)
@@ -265,7 +338,10 @@ public sealed class AersAgentConnection : IAsyncDisposable
     var cutoff = timeProvider.GetUtcNow() - options.ResultRetention;
     foreach (var item in completedAt)
       if (item.Value <= cutoff && completedAt.TryRemove(item.Key, out _))
+      {
         handles.TryRemove(item.Key, out _);
+        acknowledged.TryRemove(item.Key, out _);
+      }
   }
 
   private static TaskError? ParseError(JsonElement payload)

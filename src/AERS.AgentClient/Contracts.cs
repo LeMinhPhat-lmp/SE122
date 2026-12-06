@@ -87,4 +87,20 @@ public sealed class AersAgentConnectionOptions
   public TimeSpan ObserveInterval { get; init; } = TimeSpan.FromSeconds(2);
   public int ResultSendRetryCount { get; init; } = 3;
   public TimeSpan ResultSendRetryDelay { get; init; } = TimeSpan.FromSeconds(5);
+
+  /// <summary>
+  /// When true (default) the connection sends <c>task.ack</c> for every terminal <c>task.result</c> it received, after the
+  /// matching <see cref="TaskHandle"/> has been completed. Without acknowledgements the server redelivers the result after
+  /// every reconnect (contract F5, T-04).
+  /// </summary>
+  public bool AutoAcknowledge { get; init; } = true;
+
+  /// <summary>
+  /// When true (default) the hub is reached over WebSockets only, without the negotiate round trip. This is what a client
+  /// behind the Nginx load balancer needs (contract A92).
+  /// </summary>
+  public bool WebSocketsOnly { get; init; } = true;
 }
+
+/// <summary>Answer of the hub diagnostic method <c>Whoami</c>: which AERS instance serves this connection (contract A88).</summary>
+public sealed record ServerIdentity(string InstanceId, string ConnectionId);

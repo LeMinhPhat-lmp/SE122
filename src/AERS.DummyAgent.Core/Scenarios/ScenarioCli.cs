@@ -1,0 +1,70 @@
+namespace AERS.DummyAgent.Core.Scenarios;
+
+/// <summary>
+/// The shared <c>scenario list|all|&lt;name&gt;</c> command of the console client and the Dummy Agent.
+/// Exit codes: 0 every scenario passed, 1 a scenario failed, 2 usage error.
+/// </summary>
+public static class ScenarioCli
+{
+  public static async Task<int> RunAsync(
+    IReadOnlyList<string> arguments,
+    ScenarioContext context,
+    TextWriter output,
+    CancellationToken cancellationToken = default)
+  {
+    var runner = ScenarioRunner.WithMultiInstance();
+    if (arguments.Count != 1)
+    {
+      output.WriteLine("Usage: scenario <name|list|all|multi>");
+      return 2;
+    }
+
+    var target = arguments[0];
+    if (target == "list")
+    {
+      foreach (var scenario in runner.Scenarios)
+      {
+        output.WriteLine($"{scenario.Name,-20} {scenario.Description}{(scenario.RequiresCompose ? "  [needs the compose stack]" : string.Empty)}");
+        foreach (var setting in scenario.RequiredServerSettings)
+          output.WriteLine($"{string.Empty,-20}   server: {setting}");
+      }
+
+      return 0;
+    }
+
+    if (target is "all" or "multi")
+    {
+      // "all" is the single-instance catalog; "multi" is the compose-stack catalog of Week 12.
+      var selected = target == "all" ? ScenarioCatalog.All : ScenarioCatalog.MultiInstance;
+      var results = new List<ScenarioResult>();
+      foreach (var scenario in selected)
+        results.Add(await runner.RunAsync(scenario.Name, context, cancellationToken));
+      output.WriteLine();
+      foreach (var result in results)
+        output.WriteLine(Format(result));
+      output.WriteLine();
+      output.WriteLine($"{results.Count(item => item.Passed)} of {results.Count} scenarios passed.");
+      return ExitCode(results);
+    }
+
+    var scenarioToRun = runner.Find(target);
+    if (scenarioToRun is null)
+    {
+      output.WriteLine($"Unknown scenario '{target}'. Run 'scenario list'.");
+      return 2;
+    }
+
+    foreach (var setting in scenarioToRun.RequiredServerSettings)
+      context.Log($"[{target}] required server setting: {setting}");
+    var single = await runner.RunAsync(target, context, cancellationToken);
+    output.WriteLine(Format(single));
+    return ExitCode([single]);
+  }
+
+  /// <summary>0 all passed, 1 a scenario failed, 2 a scenario could not run here (and none failed).</summary>
+  private static int ExitCode(IReadOnlyList<ScenarioResult> results) =>
+    results.Any(item => !item.Passed && !item.Unsupported) ? 1 : results.Any(item => item.Unsupported) ? 2 : 0;
+
+  public static string Format(ScenarioResult result) =>
+    $"{(result.Passed ? "PASS" : result.Unsupported ? "SKIP" : "FAIL")} {result.Name}: {result.Message}";
+}

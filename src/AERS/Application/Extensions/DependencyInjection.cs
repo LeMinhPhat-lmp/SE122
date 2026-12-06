@@ -62,6 +62,7 @@ public static class DependencyInjection
       .AddOptions<TaskOptions>()
       .Bind(configuration.GetSection(TaskOptions.SectionName))
       .ValidateOnStart();
+    services.AddSingleton<IValidateOptions<InstanceOptions>, InstanceOptionsValidator>();
     services
       .AddOptions<InstanceOptions>()
       .Bind(configuration.GetSection(InstanceOptions.SectionName))
@@ -70,7 +71,8 @@ public static class DependencyInjection
         // An empty instance id falls back to the machine name (decision A31).
         if (string.IsNullOrWhiteSpace(options.Id))
           options.Id = Environment.MachineName;
-      });
+      })
+      .ValidateOnStart();
     services
       .AddOptions<DiscoveryOptions>()
       .Bind(configuration.GetSection(DiscoveryOptions.SectionName))

@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\AERS.AgentClient\AERS.AgentClient.csproj" />
+    <ProjectReference Include="..\AERS.ReferenceAgents\AERS.ReferenceAgents.csproj" />
   </ItemGroup>
 </Project>

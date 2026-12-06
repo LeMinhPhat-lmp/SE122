@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,12 +17,8 @@ public sealed class SignalRHubTransport : IHubTransport
       throw new ArgumentException("HubUrl must be an absolute URI.", nameof(options));
 
     connection = new HubConnectionBuilder()
-      .WithUrl(options.HubUrl, builder =>
-      {
-        if (!string.IsNullOrWhiteSpace(options.ApiKey))
-          builder.Headers["X-Api-Key"] = options.ApiKey;
-      })
-      .WithAutomaticReconnect(new[] { TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10) })
+      .WithUrl(options.HubUrl, http => Configure(http, options))
+      .WithAutomaticReconnect(new AgentReconnectPolicy())
       .AddJsonProtocol()
       .Build();
     connection.On<JsonElement>("Receive", payload => MessageReceived?.Invoke(payload) ?? Task.CompletedTask);
@@ -47,5 +45,19 @@ public sealed class SignalRHubTransport : IHubTransport
   public Task StopAsync(CancellationToken cancellationToken = default) => connection.StopAsync(cancellationToken);
   public Task<JsonElement> SendAsync(JsonElement envelope, CancellationToken cancellationToken = default) =>
     connection.InvokeAsync<JsonElement>("Send", envelope, cancellationToken);
+  public Task<T> InvokeAsync<T>(string method, object?[] args, CancellationToken cancellationToken = default) =>
+    connection.InvokeCoreAsync<T>(method, args, cancellationToken);
   public ValueTask DisposeAsync() => connection.DisposeAsync();
+
+  /// <summary>Applies the credential header and the transport choice. Internal so that the options can be asserted in tests.</summary>
+  internal static void Configure(HttpConnectionOptions http, AersAgentConnectionOptions options)
+  {
+    if (!string.IsNullOrWhiteSpace(options.ApiKey))
+      http.Headers["X-Api-Key"] = options.ApiKey;
+    if (options.WebSocketsOnly)
+    {
+      http.Transports = HttpTransportType.WebSockets;
+      http.SkipNegotiation = true;
+    }
+  }
 }

@@ -15,11 +15,11 @@ X-Registration-Key: {{RegistrationKey}}
 {
   "agentCard": {
     "name": "CV Analysis Agent",
-    "domain": "jobhunt",
+    "domain": "demo",
     "description": "Analyze a CV against a job",
     "capabilities": [
       {
-        "name": "analyze_cv",
+        "name": "echo",
         "description": "Analyze a CV against a job",
         "inputSchema": { "type": "object", "properties": { "cvText": { "type": "string" } }, "required": ["cvText"] },
         "outputSchema": { "type": "object", "properties": { "score": { "type": "number" } } }
@@ -34,7 +34,7 @@ POST {{API_HostAddress}}/agents/register
 Content-Type: application/json
 X-Registration-Key: {{RegistrationKey}}
 
-{ "agentCard": { "agentId": "cv-agent-001", "name": "x", "domain": "jobhunt", "description": "x", "capabilities": [] } }
+{ "agentCard": { "agentId": "cv-agent-001", "name": "x", "domain": "demo", "description": "x", "capabilities": [] } }
 
 ### Heartbeat (204)
 POST {{API_HostAddress}}/agents/{{AgentId}}/heartbeat

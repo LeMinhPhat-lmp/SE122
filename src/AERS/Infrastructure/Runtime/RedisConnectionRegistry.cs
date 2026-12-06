@@ -10,8 +10,14 @@ namespace Infrastructure.Runtime;
 /// <summary>
 /// Agent to SignalR connection mapping (decisions A30 and A31): hash {prefix}conn:{agentId} with connectionId,
 /// instanceId and connectedAt (ISO-8601 UTC). One connection per agent, last connection wins, no TTL.
+/// A mapping whose instance has no liveness key belongs to a dead instance (contract A90): it resolves to null and is removed
+/// lazily by compare-and-delete on its connection id, so a mapping of a live instance is never touched.
 /// </summary>
-public sealed class RedisConnectionRegistry(IConnectionMultiplexer redis, IOptions<RedisOptions> options, TimeProvider timeProvider)
+public sealed class RedisConnectionRegistry(
+  IConnectionMultiplexer redis,
+  IOptions<RedisOptions> options,
+  TimeProvider timeProvider,
+  IInstanceLiveness instanceLiveness)
   : RedisStoreBase(redis, options), IConnectionRegistry
 {
   // Atomic compare-and-delete: an old connection closing must never remove a newer mapping.
@@ -42,9 +48,16 @@ public sealed class RedisConnectionRegistry(IConnectionMultiplexer redis, IOptio
     ExecuteAsync<ConnectionInfo?>(async database =>
     {
       var values = await database.HashGetAsync(Key(agentId), new RedisValue[] { "connectionId", "instanceId" });
-      return values[0].HasValue && values[1].HasValue
-        ? new ConnectionInfo(values[0].ToString(), values[1].ToString())
-        : null;
+      if (!values[0].HasValue || !values[1].HasValue)
+        return null;
+
+      var connection = new ConnectionInfo(values[0].ToString(), values[1].ToString());
+      if (await instanceLiveness.IsAliveAsync(connection.InstanceId, cancellationToken))
+        return connection;
+
+      // The instance is dead: SignalR would drop a message for this connection id without any error.
+      await database.ScriptEvaluateAsync(UnbindScript, new RedisKey[] { Key(agentId) }, new RedisValue[] { connection.ConnectionId });
+      return null;
     }, cancellationToken);
 
   public Task PurgeInstanceAsync(string instanceId, CancellationToken cancellationToken = default) =>

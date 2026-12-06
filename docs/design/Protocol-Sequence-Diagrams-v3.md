@@ -2,8 +2,8 @@
 
 **Đề tài:** Phát triển hệ thống backend cho Agent-to-Agent Runtime (AERS)
 **Trạng thái:** Final — Deliverable chính thức Tuần 2 (Thiết kế Protocol)
-**Đi kèm:** `Protocol-Specification-v3.md` (protocol v1.0, Revision R2)
-**Revision:** R3 — đồng bộ Tuần 7 (xem cuối tài liệu)
+**Đi kèm:** `Protocol-Specification-v3.md` (protocol v1.0, Revision R6)
+**Revision:** R6 — đồng bộ Tuần 10–12 (R3: Tuần 7; xem cuối tài liệu)
 
 ---
 
@@ -13,12 +13,12 @@
 @startuml AERS_Task_State
 title AERS - Task Lifecycle
 
-[*] --> submitted : CreateTask() sau khi Policy Check pass
+[*] --> submitted : CreateTask() chỉ sau khi Policy Check pass
 
 submitted --> working : Target Agent nhận Task
 working --> completed : Target Agent trả kết quả thành công
 working --> failed : Target Agent báo lỗi / exception
-submitted --> failed : Policy reject (cycle/depth/rate limit/auth)
+submitted --> failed : timeout / TARGET_UNAVAILABLE lúc dispatch
 working --> failed : timeout/deadline vượt quá
 
 completed --> [*]
@@ -28,6 +28,11 @@ note right of working
   Task có thể tạo Task con
   (parentTaskId = Task này)
   trong lúc đang ở trạng thái working
+end note
+
+note left of submitted
+  Policy từ chối KHÔNG tạo Task (OD-3, R6):
+  lỗi trả thẳng cho caller + audit policy.rejected.
 end note
 
 @enduml
@@ -321,6 +326,41 @@ end
 
 ---
 
+## 10. Phân tải qua load balancer, `X-Aers-Instance` và `Whoami`
+
+```plantuml
+@startuml AERS_Whoami_Sequence
+title AERS - Nhận biết instance phục vụ (chẩn đoán)
+
+participant "Agent" as A
+participant "Load balancer" as LB
+participant "aers-1" as I1
+participant "aers-2" as I2
+
+A -> LB : GET /health
+LB -> I1 : round-robin
+I1 --> A : 200 { status: healthy, instance: aers-1 }\nX-Aers-Instance: aers-1
+
+A -> LB : GET /health
+LB -> I2 : round-robin
+I2 --> A : 200 { status: healthy, instance: aers-2 }\nX-Aers-Instance: aers-2
+
+A -> LB : kết nối hub [X-Api-Key], WebSocket (bỏ qua negotiate)
+LB -> I2 : chuyển tiếp
+I2 -> I2 : bind aers:conn:{agentId} = { connectionId, aers-2 }
+A -> I2 : Whoami()
+I2 --> A : { instanceId: aers-2, connectionId }
+
+note over A, I2
+  Whoami và header chỉ để chẩn đoán, không thuộc giao thức Task.
+  Relay chéo instance, instance crash và dừng có kiểm soát:
+  xem AERS-Design-Diagrams-v3.md D19, D20, D21.
+end note
+@enduml
+```
+
+---
+
 ## Lịch sử sửa đổi
 
 | Revision | Nội dung |
@@ -328,3 +368,4 @@ end
 | R1 | Bản Final của Tuần 2. |
 | R2 | (1) Mục 2: đăng ký dùng `X-Registration-Key`, response gồm `agentId` và `apiKey`; thay mã định danh minh hoạ `cv-agent-001` bằng `agentId-B` (UUID v4 do AERS cấp); bổ sung `X-Api-Key` cho các request sau. (2) Mục 3: `ancestorChain` của root Task là `[A]`; T2 `[A, B]`; T3 `[A, B, C]`. (3) Mục 4: heartbeat bổ sung kiểm tra danh tính, key `lastbeat`, response 204. (4) Mục 6: bổ sung sequence Deregistration. |
 | R3 | Đồng bộ Tuần 7: thêm mục 7 (timeout worker), 8 (task.ack và gửi lại), 9 (ân hạn khi target mất kết nối). |
+| R6 | Đồng bộ Tuần 10–12: mục 1 bỏ nguyên nhân Policy khỏi cạnh `submitted → failed` (OD-3); thêm mục 10 (phân tải qua load balancer, `X-Aers-Instance`, `Whoami`). Các sequence relay chéo instance, instance crash và dừng có kiểm soát nằm ở `AERS-Design-Diagrams-v3.md` D19–D21. |

@@ -399,6 +399,30 @@ Async
 
 ---
 
+# Trạng thái thực tế (R6)
+
+Cập nhật sau lô gộp Tuần 10 + 11 + 12 (một người chịu trách nhiệm). **Lưu ý gộp tuần:** theo thực tế triển khai, Tuần 10–11 (Reference Agent, console, demo đệ quy) và Tuần 12 (Docker, nhiều instance, backplane, chuyển đổi dự phòng) được làm trong cùng một đợt gồm 12 task (T-01…T-12); Tuần 7 và Tuần 8 phần A đã gộp từ trước (xem ghi chú ở Tuần 7). Cột "Bằng chứng" chỉ ghi nơi tìm bằng chứng; mục nào chưa có lần chạy được lưu trong `note/` thì ghi rõ chưa xác minh.
+
+| Tuần | Nội dung kế hoạch | Trạng thái thực tế | Bằng chứng / ghi chú |
+|---|---|---|---|
+| 1–3 | Nghiên cứu, protocol, kiến trúc | Hoàn thành | Spec v1.0, Sequence Diagrams, Design Diagrams |
+| 4 | Agent Registry + Registration | Hoàn thành | `src/AERS/docs/week-04-implementation.md` |
+| 5 | Capability Discovery | Hoàn thành | `src/AERS/docs/week-05-implementation.md` |
+| 6 | Task Model + SignalR Relay | Hoàn thành | `src/AERS/docs/week-06-implementation.md` |
+| 7 | Async Task + State | Hoàn thành (gộp rate limit, depth/cycle, thu hồi kết nối, log xác thực của Tuần 8) | `src/AERS/docs/week-07-implementation.md`; ADR-W7-01…W8-04 |
+| 8 | Authentication + Policy + Recursion | Hoàn thành phần server (gộp vào Tuần 7); kiểm thử bảo mật nằm trong các test `IT_W8_*` | `docs/week-10-test-matrix.md` |
+| 9 | Reference Agent Model | Hoàn thành: bốn Agent Card JobHunt đóng băng | `agents/jobhunt/` |
+| 10 | Dummy/Reference Agent chạy thật | Hoàn thành mã: `AERS.ReferenceAgents`, `AgentHost` (có `task.ack`), console `aers`, scenario runner thật | `docs/week-10-implementation.md`; chưa xác minh bằng một lần chạy lưu trong `note/` nếu thư mục này chưa có |
+| 11 | Demo đệ quy end-to-end | Hoàn thành mã theo thiết kế: `aers demo recursive`, ma trận test `IT_W11_*`, test kiến trúc "dumb relay" | Xem `docs/week-10-test-matrix.md`; trạng thái từng test: "chưa chạy" cho đến khi có `note/` |
+| 12 | Scale-out | Hoàn thành mã: Docker/Compose, Nginx, Redis backplane, liveness, `Whoami`, kịch bản failover, scale-smoke | `scripts/chaos/`, `scripts/evidence/`; **chưa có load test thật (Tuần 14)** |
+| 13 | Observability & Security | Chưa bắt đầu (log có cấu trúc đã có từng phần) | — |
+| 14 | Load Test + Hardening | Chưa bắt đầu | — |
+| 15 | Tài liệu & báo cáo | Đang chuẩn bị: Spec R6, Decision Log R6, diagram R6, hướng dẫn kiểm thử tay | `docs/week-10-manual-testing.md` |
+
+Điều kiện hoàn thành của lô Tuần 10–12 (Definition of Done) và danh sách giới hạn đã biết nằm ở cuối `docs/week-10-implementation.md`.
+
+---
+
 # Lịch sử sửa đổi
 
 | Revision | Nội dung |
@@ -406,3 +430,4 @@ Async
 | R1 | Bản v2. |
 | R2 | Đồng bộ trước Tuần 4: bổ sung phạm vi Tuần 4 (credential, xoá mềm, validation, `GET /agents/{id}`); điều chỉnh Tuần 5 và Tuần 8 tương ứng; sửa tham chiếu tên tệp. Kế hoạch triển khai chi tiết Tuần 4 nằm ở `.ai/week-04/week-04-tasks.md`. |
 | R3 | Đồng bộ Tuần 7: ghi chú gộp phạm vi Tuần 7 và Tuần 8 (phần A). |
+| R6 | Đồng bộ Tuần 10–12: thêm mục "Trạng thái thực tế" (ghi nhận việc gộp Tuần 10–12 và trạng thái từng tuần). Phạm vi các tuần không đổi. |

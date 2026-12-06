@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AERS.ReferenceAgents</RootNamespace>
+    <AssemblyName>AERS.ReferenceAgents</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AERS.AgentClient\AERS.AgentClient.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures\*.json" LogicalName="AERS.ReferenceAgents.Fixtures.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\agents\jobhunt\*.agent-card.json" LogicalName="AERS.ReferenceAgents.Cards.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

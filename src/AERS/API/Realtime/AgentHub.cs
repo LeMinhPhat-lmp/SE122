@@ -10,6 +10,9 @@ using Microsoft.Extensions.Options;
 
 namespace API.Realtime;
 
+/// <summary>Answer of the hub method <c>Whoami</c> (camelCase on the wire: instanceId, connectionId).</summary>
+public sealed record WhoamiResponse(string InstanceId, string ConnectionId);
+
 /// <summary>
 /// SignalR hub at /hubs/agent (decisions A21 and A22). A thin adapter: all logic is in ITaskMessageService.
 /// Authentication uses the existing ApiKey scheme (header X-Api-Key on the negotiate and transport requests); a missing,
@@ -34,6 +37,11 @@ public sealed class AgentHub(
   /// </summary>
   public Task<EnvelopeAck> Send(TaskEnvelope envelope) =>
     messageService.HandleAsync(envelope, Context.User!.ToAgentContext(), CancellationToken.None);
+
+  /// <summary>
+  /// Diagnostic (contract A88): which AERS instance serves this connection. Not part of the task protocol and without side effects.
+  /// </summary>
+  public WhoamiResponse Whoami() => new(instanceOptions.Value.Id, Context.ConnectionId);
 
   public override async Task OnConnectedAsync()
   {

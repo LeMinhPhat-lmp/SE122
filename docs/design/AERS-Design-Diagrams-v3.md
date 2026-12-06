@@ -1,6 +1,6 @@
 # AERS — Tài liệu Diagram thiết kế (Design Diagrams)
 
-**Revision:** R3 — đồng bộ Tuần 7 (R2: đồng bộ trước Tuần 4). Tên tệp mang chỉ số bộ tài liệu `-v3`.
+**Revision:** R6 — đồng bộ Tuần 10–12 (R3: Tuần 7; R2: trước Tuần 4). Tên tệp mang chỉ số bộ tài liệu `-v3`.
 **Căn cứ:** `Protocol-Specification-v3.md` (nguồn ưu tiên cao nhất), `Protocol-Sequence-Diagrams-v3.md`, `02-tech-stack-v3.md`, `03-mo-ta-de-tai-v3.md`, `04-tong-quan-component-va-tham-khao-v3.md`, `05-decision-log-v3.md`, Project Charter v3, `01-ke-hoach-15-tuan-v3.md`.
 **Phạm vi:** tập hợp diagram phục vụ thiết kế và triển khai; trọng tâm là Registry (Tuần 4). Khi diagram mâu thuẫn với Protocol Specification, Protocol Specification có hiệu lực.
 
@@ -25,7 +25,12 @@ Mục lục:
 | D13 | Sequence: Timeout worker + reconnect | Tuần 7 |
 | D14 | Activity: Policy pipeline | Tuần 8 |
 | D15 | State: Task + Agent | Tuần 4–7 |
-| D16 | Deployment | Tuần 12 |
+| D16 | Deployment (Nginx + 2 instance + Redis + PostgreSQL + migrator) | Tuần 12 |
+| D17 | Class/Component: đồ thị gọi của Reference Agent (A76) | Tuần 10 |
+| D18 | Sequence: các màn của demo đệ quy (A82) | Tuần 11 |
+| D19 | Sequence: relay Task chéo instance qua backplane | Tuần 12 |
+| D20 | Sequence: instance crash và phát hiện ánh xạ cũ | Tuần 12 |
+| D21 | Sequence: dừng có kiểm soát một instance | Tuần 12 |
 
 ---
 
@@ -136,6 +141,8 @@ node "AERS Instance" {
     [Message Relay] as Relay
     [Schema Validator\n(JsonSchema.Net)] as Validator
     [Timeout Scheduler\n(BackgroundService)] as Sched
+    [Instance Liveness Worker\n(BackgroundService)] as Live
+    [Instance Header Middleware\n(X-Aers-Instance)] as InstHdr
   }
   package "AERS.Infrastructure" {
     [Agent Repository (EF Core)] as AgentRepo
@@ -144,6 +151,7 @@ node "AERS Instance" {
     [Runtime State Store (Redis)] as State
     [Connection Registry (Redis)] as ConnReg
     [Rate Limiter (Redis)] as Rate
+    [Instance Liveness (Redis)] as InstLive
   }
 }
 
@@ -175,6 +183,10 @@ Policy --> Rate
 Relay --> ConnReg
 Relay --> Hub : push to connection
 Sched --> TaskMgr
+Live --> InstLive : alive key, TTL 15s
+Live --> ConnReg : sửa ánh xạ thiếu,\nrelease khi dừng
+Relay --> InstLive : instance của ánh xạ còn sống?
+REST --> InstHdr : mọi response
 
 AgentRepo --> PG
 TaskRepo --> PG
@@ -182,7 +194,8 @@ Audit --> PG
 State --> Redis
 ConnReg --> Redis
 Rate --> Redis
-Hub ..> Redis : backplane
+InstLive --> Redis
+Hub ..> Redis : SignalR Redis backplane\n(kênh {prefix}signalr*)
 @enduml
 ```
 
@@ -689,14 +702,10 @@ class "aers:agent:{agentId}:alive" <<String>> {
 }
 
 class "aers:agent:{agentId}:lastbeat" <<String>> {
-  value = ISO-8601 timestamp
-  TTL = không (hoặc dài)
+  value = ISO-8601 timestamp (đồng hồ server)
+  TTL = 86400s (24 giờ)
   mục đích: trả lastHeartbeatAt cho AgentRuntimeStatus
 }
-note right
-  ĐỀ XUẤT: spec có field lastHeartbeatAt
-  nhưng chưa nói lưu ở đâu.
-end note
 
 class "aers:task:{taskId}" <<Hash>> {
   taskId, status, updatedAt,
@@ -713,12 +722,9 @@ class "aers:ratelimit:{callerAgentId}:{windowStart}" <<String counter>> {
 class "aers:conn:{agentId}" <<Hash>> {
   connectionId, instanceId
   mục đích: Relay biết Agent đang nối instance nào
+  ResolveAsync trả null nếu instance của ánh xạ không còn khoá alive
+  (OP-2 đã chốt; D12-03)
 }
-note right
-  ĐỀ XUẤT (spec chưa chốt "connection mapping").
-  SignalR backplane đã lo route theo connectionId,
-  nhưng cần map agentId -> connectionId.
-end note
 
 note right of "aers:task:{taskId}"
   R3 (ADR-W7-01): chỉ ghi. Ghi sau commit thắng compare-and-set,
@@ -736,6 +742,20 @@ class "aers:agent:revoked" <<Pub/Sub channel>> {
   message = agentId (khi deregister)
   mọi instance subscribe, instance giữ kết nối thì abort
   ADR-W8-03; không lưu tin
+}
+
+class "aers:instance:{instanceId}:alive" <<String>> {
+  value = "1"
+  TTL = 15s (Instance.LivenessTtlSeconds)
+  làm mới mỗi 5s (Instance.LivenessIntervalSeconds)
+  xoá khi dừng có kiểm soát; hết hạn = coi instance đã chết
+  D12-03
+}
+
+class "aers:signalr*" <<Pub/Sub channels>> {
+  tiền tố kênh của SignalR Redis backplane
+  chuyển message giữa các instance (Redis.UseBackplane = true)
+  D12-02; không lưu tin
 }
 @enduml
 ```
@@ -899,10 +919,10 @@ participant "AuditWriter" as Aud
 
 A -> Hub : Envelope{ messageType: task.create,\ncorrelationId?, payload: CreateTaskRequest }
 Hub -> TM : CreateTask(callerId = từ auth context, request)
-TM -> Pol : Authorize + RateLimit + Depth + Cycle (xem D14)
+TM -> Pol : RateLimit -> Target -> parentTaskId -> Domain ->\nCapability -> Input -> Depth -> Cycle (xem D14)
 note right of TM
   Khi Policy từ chối: không tạo Task, chỉ trả lỗi và ghi audit.
-  Đây là đề xuất OD-3, chưa chốt (Spec mục 3.1 hiện cho phép submitted -> failed).
+  OD-3 đã chốt ở R6 (Spec 3.1, 9.4).
 end note
 alt bị từ chối
   Pol --> TM : PolicyResult(allowed=false, error)
@@ -933,6 +953,14 @@ TM -> RS : TTL -> 60s
 TM -> Aud : task.status_changed
 TM -> Rel : deliver result to A
 Rel -> A : Envelope{ task.result, TaskResult }
+A -> A : xử lý kết quả (idempotent theo taskId)
+A -> Hub : Envelope{ task.ack, TaskAck{ taskId } }
+Hub -> TM : Acknowledge(taskId, callerId)
+TM -> DB : tasks.acknowledged_at = now
+note right of A
+  D-ACK: ack chỉ gửi SAU khi caller đã xử lý kết quả.
+  Chưa ack thì kết quả được gửi lại sau mỗi lần nối lại (Spec 6.6).
+end note
 @enduml
 ```
 
@@ -960,7 +988,7 @@ S -> A : push T1=working
 
 B -> S : task.create T2 (parentTaskId=T1, target=C)
 S -> S : T2: root=T1, depth=1,\nchain = chain(T1) + [target(T1)=B] = [A,B]
-S -> S : Policy: depth 1 <= 5 OK; C ∉ [A,B] OK
+S -> S : Policy (thứ tự D14): rate limit OK -> target, domain, capability, input OK ->\ndepth 1 <= MaxRecursionDepth OK -> C ∉ [A,B] OK
 S -> C : task.invoke T2
 C -> S : task.create T3 (parentTaskId=T2, target=A)
 S -> S : T3: depth=2,\nchain = chain(T2) + [target(T2)=C] = [A,B,C]
@@ -973,8 +1001,10 @@ end note
 
 C -> S : task.result T2 completed
 S -> B : push T2 completed
+B -> S : task.ack T2 (sau khi B đã xử lý kết quả)
 B -> S : task.result T1 completed
 S -> A : push T1 completed
+A -> S : task.ack T1 (sau khi A đã xử lý kết quả)
 @enduml
 ```
 
@@ -1098,14 +1128,14 @@ state "Task" as T {
   submitted --> working : Target nhận & báo working
   working --> completed : task.result OK
   working --> failed : task.result lỗi / TASK_TIMEOUT
-  submitted --> failed : TARGET_UNAVAILABLE / timeout
+  submitted --> failed : TARGET_UNAVAILABLE lúc dispatch / timeout
   completed --> [*]
   failed --> [*]
 }
 note bottom of T
-  Đề xuất OD-3 (chưa chốt): Policy reject xảy ra TRƯỚC khi Task được tạo;
-  lỗi trả thẳng cho caller + audit policy.rejected.
-  Spec mục 3.1 hiện cho phép submitted -> failed khi Policy từ chối.
+  OD-3 (đã chốt R6): Policy từ chối xảy ra TRƯỚC khi Task được tạo;
+  không có Task, lỗi trả thẳng cho caller + audit policy.rejected.
+  Cạnh submitted -> failed KHÔNG còn do Policy.
 end note
 @enduml
 ```
@@ -1131,29 +1161,215 @@ Deregistered --> [*]
 
 ```plantuml
 @startuml AERS_Deployment
-title AERS - Deployment (Docker Compose)
+title AERS - Deployment (Docker Compose, Tuần 12)
 
 node "Clients" {
-  [Dummy / Reference Agents]
+  [Reference Agents / Dummy Agents / aers console]
 }
 node "docker-compose" {
-  node "load-balancer\n(Nginx/YARP, sticky không bắt buộc\nvì có Redis backplane)" as LB
-  node "aers-1" as I1
-  node "aers-2" as I2
-  database "redis" as R
-  database "postgres" as PG
+  node "lb\n(nginx:1.27-alpine, round-robin,\nkhông sticky, hub không retry upstream)\ncổng 8080" as LB
+  node "migrator\n(API --migrate-only, chạy một lần)" as MIG
+  node "aers-1\nAers__Instance__Id=aers-1" as I1
+  node "aers-2\nAers__Instance__Id=aers-2" as I2
+  database "redis:7\n(state, backplane, rate limit, liveness)" as R
+  database "postgres:16" as PG
 }
 
-[Dummy / Reference Agents] --> LB : HTTPS + WebSocket (SignalR)
+[Reference Agents / Dummy Agents / aers console] --> LB : HTTP + WebSocket (SignalR)
 LB --> I1
 LB --> I2
-I1 --> R : state + backplane + rate limit
+MIG --> PG : migrations
+I1 ..> MIG : depends_on:\nservice_completed_successfully
+I2 ..> MIG : depends_on:\nservice_completed_successfully
+I1 --> R : state + backplane + rate limit + liveness
 I2 --> R
 I1 --> PG : EF Core
 I2 --> PG
 note bottom of PG
-  Migration chạy ở 1 nơi (job/entrypoint),
-  không để 2 instance migrate đồng thời.
+  Chỉ migrator áp dụng migration; hai instance không migrate
+  đồng thời (A9, D12-05). Chỉ lb publish cổng 8080;
+  postgres và redis publish trên 127.0.0.1 cho Operator.
+end note
+@enduml
+```
+
+## D17. Đồ thị gọi của Reference Agent (A76)
+
+```plantuml
+@startuml AERS_ReferenceCallGraph
+title Reference Agent JobHunt - đồ thị gọi (độ sâu Task trong ngoặc)
+left to right direction
+
+actor "caller" as Caller
+component "Recommendation\nrecommend_jobs" as Rec
+component "Job Search\nsearch_jobs" as JS
+component "CV Analysis\nanalyze_cv" as CV
+component "Company Research\nresearch_company" as CR
+component "AERS (relay)" as S
+
+Caller --> Rec : Task (0)
+Rec --> JS : Task con (1), song song
+Rec --> CV : Task con (1), song song
+JS --> CR : Task con (2), tối đa 3 công ty,\ntuần tự
+CR ..> Rec : cong ty Loopback Industries:\nrecommend_jobs bi tu choi CYCLE_DETECTED
+
+note bottom of S
+  Mọi mũi tên đi qua AERS; AERS chỉ relay và kiểm tra policy.
+  Recommendation tìm Job Search và CV Analysis theo CAPABILITY
+  qua discovery, không theo agentId cố định.
+  Agent độ sâu 2 dưới caller cần MaxRecursionDepth >= 2.
+end note
+@enduml
+```
+
+---
+
+## D18. Sequence — Các màn của demo đệ quy (A82)
+
+```plantuml
+@startuml AERS_RecursiveDemoActs
+title aers demo recursive - năm màn (bảy dòng kết luận)
+
+participant "caller" as C
+participant "AERS" as S
+participant "Company Research" as CR
+participant "Job Search" as JS
+participant "Recommendation" as Rec
+participant "CV Analysis" as CV
+
+== Màn 1: A -> B ==
+C -> S : research_company
+S -> CR : task.invoke (độ sâu 0)
+CR --> C : completed
+
+== Màn 2: A -> B -> C ==
+C -> S : search_jobs
+S -> JS : task.invoke (0)
+JS -> S : research_company (1)
+S -> CR : task.invoke
+JS --> C : completed
+
+== Màn 3: A -> B -> C -> D ==
+C -> S : recommend_jobs
+S -> Rec : task.invoke (0)
+Rec -> S : search_jobs và analyze_cv (1, song song)
+S -> JS : task.invoke
+S -> CV : task.invoke
+JS -> S : research_company (2)
+Rec --> C : completed
+
+== Màn 4: vòng lặp ==
+C -> S : recommend_jobs
+Rec -> S : search_jobs
+JS -> S : research_company("Loopback Industries")
+CR -> S : recommend_jobs (về Recommendation)
+S --> CR : CYCLE_DETECTED (Recommendation ∈ chain)
+CR --> C : failed UPSTREAM_FAILED (lan truyền qua các tầng)
+
+== Màn 5: lỗi hạ tầng (Dummy Agent, domain riêng) ==
+note over C, S
+  5a vượt độ sâu: DEPTH_EXCEEDED
+  5b tầng giữa im lặng: TASK_TIMEOUT lan lên, deadline con <= deadline cha
+  5c tầng giữa rớt kết nối: TARGET_UNAVAILABLE
+end note
+@enduml
+```
+
+Cây Task, timeline và bảng kết luận của demo được dựng từ vết phía client (không có endpoint REST mới); xem `docs/week-10-demo.md`.
+
+---
+
+## D19. Sequence — Relay Task chéo instance qua backplane
+
+```plantuml
+@startuml AERS_CrossInstanceRelay
+title Relay Task A (aers-1) -> B (aers-2) qua Redis backplane
+
+participant "Agent A" as A
+participant "aers-1" as I1
+database "Redis\n(conn, alive, signalr*)" as R
+participant "aers-2" as I2
+participant "Agent B" as B
+database "PostgreSQL" as PG
+
+A -> I1 : task.create (hub)
+I1 -> PG : policy + insert Task(submitted)
+I1 -> R : GET aers:conn:{B}  => { conn-B, aers-2 }
+I1 -> R : EXISTS aers:instance:aers-2:alive => true
+I1 -> R : backplane: Clients.Client(conn-B).task.invoke
+R -> I2 : message (kênh aers:signalr*)
+I2 -> B : task.invoke (submitted -> working khi B báo)
+B -> I2 : task.result completed
+I2 -> PG : Task -> completed (compare-and-set)
+I2 -> R : GET aers:conn:{A} => { conn-A, aers-1 }
+I2 -> R : backplane: Clients.Client(conn-A).task.result
+R -> I1 : message
+I1 -> A : task.result
+A -> I1 : task.ack
+I1 -> PG : acknowledged_at = now
+@enduml
+```
+
+---
+
+## D20. Sequence — Instance crash và phát hiện ánh xạ cũ
+
+```plantuml
+@startuml AERS_InstanceCrash
+title aers-2 chết đột ngột: ánh xạ cũ bị phát hiện bằng liveness
+
+participant "Agent A\n(aers-1)" as A
+participant "aers-1" as I1
+database "Redis" as R
+participant "aers-2" as I2
+participant "Agent B\n(aers-2)" as B
+participant "lb (nginx)" as LB
+
+I2 -> R : SET aers:instance:aers-2:alive EX 15 (mỗi 5s)
+note over I2 : aers-2 crash (kill, không dọn dẹp)
+B -> LB : kết nối nối lại (WebSocket)
+LB -> I1 : chuyển tới instance còn sống
+I1 -> R : bind aers:conn:{B} = { conn-B2, aers-1 }
+note over R : khoá alive của aers-2 hết hạn sau <= 15s
+A -> I1 : task.create -> target B (trước khi B nối lại)
+I1 -> R : GET aers:conn:{B} => { conn-B, aers-2 }
+I1 -> R : EXISTS aers:instance:aers-2:alive => false
+I1 -> R : compare-and-delete aers:conn:{B} (conn-B)
+I1 --> A : failed TARGET_UNAVAILABLE (ngay lập tức)
+note over I1
+  task.invoke đang bay lúc crash có thể mất; Task kết thúc bằng TASK_TIMEOUT.
+  Crash không để lại dấu ngắt kết nối (aers:disconnected).
+end note
+@enduml
+```
+
+---
+
+## D21. Sequence — Dừng có kiểm soát một instance
+
+```plantuml
+@startuml AERS_GracefulShutdown
+title docker compose stop aers-2 (dừng có kiểm soát)
+
+participant "Docker" as D
+participant "aers-2\n(InstanceLivenessWorker)" as I2
+database "Redis" as R
+participant "Agent B" as B
+participant "lb (nginx)" as LB
+participant "aers-1" as I1
+
+D -> I2 : SIGTERM
+I2 -> I2 : ApplicationStopping (trước khi SignalR đóng kết nối)
+I2 -> R : DEL aers:instance:aers-2:alive
+I2 -> R : compare-and-delete aers:conn:{B}\n+ ZADD aers:disconnected {B}
+I2 -> R : PurgeInstance(aers-2)
+I2 -> B : đóng kết nối (SignalR drain)
+B -> LB : nối lại
+LB -> I1 : chuyển tới aers-1
+I1 -> R : bind aers:conn:{B}; ZREM aers:disconnected {B}
+note over I1
+  Target nối lại trong TargetDisconnectGraceSeconds thì Task working vẫn có thể hoàn tất;
+  nếu không, worker ở bất kỳ instance nào fail Task với TARGET_UNAVAILABLE.
 end note
 @enduml
 ```
@@ -1169,10 +1385,13 @@ Các quyết định ảnh hưởng đến diagram trong tài liệu này đư�
 | D-04 | Credential: registration key + Agent API key (hash SHA-256) | D4, D5, D6, D8, D9 | Approved |
 | D-05 | Deregistration xoá mềm | D4, D6, D9, D15 | Approved |
 | D-07 | Công thức `ancestorChain`; root = `[callerAgentId]` | D4, D12 | Approved (trường hợp cơ sở: Adopted R2) |
-| OD-3 | Policy từ chối có tạo Task `failed` hay không | D11, D15 | Open |
+| OD-3 | Policy từ chối có tạo Task `failed` hay không: **không tạo Task** | D11, D15 | Resolved (R6) |
 | OD-5 | Bước kiểm tra `input` theo `inputSchema` trong Policy | D14 | Adopted R2 |
 | ADR-W7-01 … W9-02 | Chín quyết định Tuần 7 (runtime state chỉ ghi, `task.ack`, ân hạn mất kết nối, rate limit sớm, thu hồi kết nối, ...) | D4, D6, D7, D9, D13, D14 | Accepted |
 | OD-6 | Lưu `deadline_at`, `ancestor_chain` ở PostgreSQL | D4, D6, D13 | Adopted R2 |
+| D12-01 … D12-06 | Nginx, backplane, liveness, định danh cố định, migrator, `X-Aers-Instance`/`Whoami` | D2, D7, D16, D19, D20, D21 | Approved (uỷ quyền) |
+| D10-01 … D10-09, D11-01 | Reference Agent, `UPSTREAM_FAILED`, demo đệ quy | D17, D18 | Approved (uỷ quyền) |
+| D-ACK | `task.ack` sau khi xử lý kết quả | D11, D12 | Approved (uỷ quyền) |
 
 ---
 
@@ -1183,3 +1402,4 @@ Các quyết định ảnh hưởng đến diagram trong tài liệu này đư�
 | R1 | Bản khởi tạo (16 diagram). |
 | R2 | Đồng bộ trước Tuần 4: D5 cập nhật theo contract đã đóng băng (tách `IApiKeyService`, `IRegistrationKeyValidator`, `ICredentialRepository`; validator nhận wire JSON; `RegisterAgentResult` có `apiKey`); D8 chuyển bước validate sang trước service; D12 làm rõ trường hợp cơ sở của `ancestorChain`; D14 viết lại theo cú pháp `detach` và thêm bước validate `input`; thay phần quyết định cuối tài liệu bằng tham chiếu Decision Log. |
 | R3 | Đồng bộ Tuần 7: D4 và D6 thêm `acknowledged_at` và index một phần; D7 thêm `aers:disconnected` và kênh `aers:agent:revoked`; D13 ghi chú ân hạn và gửi lại; D14 viết lại theo thứ tự Policy mới. |
+| R6 | Đồng bộ Tuần 10–12: D2 (Instance Liveness Worker, header middleware, backplane); D7 (`aers:instance:{id}:alive`, kênh `aers:signalr*`, TTL `lastbeat` = 24 giờ, bỏ các ghi chú "đề xuất" đã chốt); D11 và D12 theo thứ tự Policy hiện hành và `task.ack`; D15 bỏ nguyên nhân Policy khỏi cạnh `submitted → failed` (OD-3); D16 viết lại (Nginx, `migrator`, hai instance, Redis, PostgreSQL); thêm D17 (đồ thị gọi Reference Agent), D18 (các màn demo đệ quy), D19 (relay chéo instance), D20 (instance crash), D21 (dừng có kiểm soát). |

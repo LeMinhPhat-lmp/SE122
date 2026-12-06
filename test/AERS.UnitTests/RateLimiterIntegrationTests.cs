@@ -1,7 +1,5 @@
 using Application.Interfaces.Policies;
-using Infrastructure.Options;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using Xunit;
 
@@ -10,13 +8,18 @@ namespace AERS.UnitTests;
 [Collection("Discovery integration")]
 public sealed class RateLimiterIntegrationTests(DiscoveryIntegrationFixture fixture)
 {
-  [SkippableFact]
+  [DockerFact]
   public async Task FiftyConcurrentAcquisitionsAllowExactlyTenAndSetTtl()
   {
-    IntegrationTestSkip.Require();
+    // A dedicated host with a long window so the burst can never straddle a window boundary.
+    using var factory = fixture.CreateVariant(new Dictionary<string, string?>
+    {
+      ["Aers:Policy:RateLimit:WindowSeconds"] = "60",
+      ["Aers:Policy:RateLimit:MaxTasksPerWindow"] = "10"
+    });
     var callerId = Guid.NewGuid();
 
-    using var scope = fixture.Factory.Services.CreateScope();
+    using var scope = factory.Services.CreateScope();
     var limiter = scope.ServiceProvider.GetRequiredService<IRateLimiter>();
     var decisions = await Task.WhenAll(
       Enumerable.Range(0, 50).Select(_ => limiter.TryAcquireAsync(callerId)));
@@ -24,12 +27,19 @@ public sealed class RateLimiterIntegrationTests(DiscoveryIntegrationFixture fixt
     Assert.Equal(10, decisions.Count(decision => decision.Allowed));
     Assert.All(decisions.Where(decision => !decision.Allowed), decision => Assert.Equal(0, decision.Remaining));
 
-    var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();
-    var redisOptions = scope.ServiceProvider.GetRequiredService<IOptions<RedisOptions>>().Value;
-    var windowStart = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-    windowStart -= windowStart % 60;
-    var key = $"{redisOptions.KeyPrefix}ratelimit:{callerId:D}:{windowStart}";
-    var ttl = await redis.GetDatabase().KeyTimeToLiveAsync(key);
+    var key = Assert.Single(await RateLimitKeysAsync(factory, callerId));
+    var ttl = await factory.RedisDb.KeyTimeToLiveAsync(key);
     Assert.True(ttl.HasValue && ttl.Value > TimeSpan.Zero && ttl.Value <= TimeSpan.FromSeconds(61));
+  }
+
+  /// <summary>Finds the counter keys of a caller without computing the window start (which could differ by a boundary).</summary>
+  internal static async Task<List<RedisKey>> RateLimitKeysAsync(AersTestFactory factory, Guid callerId)
+  {
+    var keys = new List<RedisKey>();
+    foreach (var server in factory.Redis.GetServers().Where(server => !server.IsReplica))
+      await foreach (var key in server.KeysAsync(pattern: $"{factory.KeyPrefix}ratelimit:{callerId:D}:*"))
+        keys.Add(key);
+
+    return keys;
   }
 }

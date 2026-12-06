@@ -1,0 +1,390 @@
+[
+  {
+    "name": "C#",
+    "terms": [
+      "c#",
+      "csharp"
+    ]
+  },
+  {
+    "name": ".NET",
+    "terms": [
+      ".net",
+      "dotnet"
+    ]
+  },
+  {
+    "name": "ASP.NET Core",
+    "terms": [
+      "asp.net core",
+      "asp.net"
+    ]
+  },
+  {
+    "name": "Entity Framework",
+    "terms": [
+      "entity framework",
+      "ef core"
+    ]
+  },
+  {
+    "name": "SQL",
+    "terms": [
+      "sql"
+    ]
+  },
+  {
+    "name": "PostgreSQL",
+    "terms": [
+      "postgresql",
+      "postgres"
+    ]
+  },
+  {
+    "name": "MySQL",
+    "terms": [
+      "mysql"
+    ]
+  },
+  {
+    "name": "MongoDB",
+    "terms": [
+      "mongodb",
+      "mongo"
+    ]
+  },
+  {
+    "name": "Redis",
+    "terms": [
+      "redis"
+    ]
+  },
+  {
+    "name": "Docker",
+    "terms": [
+      "docker"
+    ]
+  },
+  {
+    "name": "Kubernetes",
+    "terms": [
+      "kubernetes",
+      "k8s"
+    ]
+  },
+  {
+    "name": "AWS",
+    "terms": [
+      "aws",
+      "amazon web services"
+    ]
+  },
+  {
+    "name": "Azure",
+    "terms": [
+      "azure"
+    ]
+  },
+  {
+    "name": "GCP",
+    "terms": [
+      "gcp",
+      "google cloud"
+    ]
+  },
+  {
+    "name": "Terraform",
+    "terms": [
+      "terraform"
+    ]
+  },
+  {
+    "name": "Git",
+    "terms": [
+      "git"
+    ]
+  },
+  {
+    "name": "CI/CD",
+    "terms": [
+      "ci/cd",
+      "ci-cd"
+    ]
+  },
+  {
+    "name": "Linux",
+    "terms": [
+      "linux"
+    ]
+  },
+  {
+    "name": "Python",
+    "terms": [
+      "python"
+    ]
+  },
+  {
+    "name": "Java",
+    "terms": [
+      "java"
+    ]
+  },
+  {
+    "name": "JavaScript",
+    "terms": [
+      "javascript"
+    ]
+  },
+  {
+    "name": "TypeScript",
+    "terms": [
+      "typescript"
+    ]
+  },
+  {
+    "name": "React",
+    "terms": [
+      "react",
+      "reactjs"
+    ]
+  },
+  {
+    "name": "Angular",
+    "terms": [
+      "angular"
+    ]
+  },
+  {
+    "name": "Vue",
+    "terms": [
+      "vue",
+      "vue.js"
+    ]
+  },
+  {
+    "name": "Node.js",
+    "terms": [
+      "node.js",
+      "nodejs"
+    ]
+  },
+  {
+    "name": "Go",
+    "terms": [
+      "golang"
+    ]
+  },
+  {
+    "name": "Rust",
+    "terms": [
+      "rust"
+    ]
+  },
+  {
+    "name": "C++",
+    "terms": [
+      "c++"
+    ]
+  },
+  {
+    "name": "Kotlin",
+    "terms": [
+      "kotlin"
+    ]
+  },
+  {
+    "name": "Swift",
+    "terms": [
+      "swift"
+    ]
+  },
+  {
+    "name": "Spring Boot",
+    "terms": [
+      "spring boot",
+      "spring"
+    ]
+  },
+  {
+    "name": "Django",
+    "terms": [
+      "django"
+    ]
+  },
+  {
+    "name": "FastAPI",
+    "terms": [
+      "fastapi"
+    ]
+  },
+  {
+    "name": "GraphQL",
+    "terms": [
+      "graphql"
+    ]
+  },
+  {
+    "name": "REST",
+    "terms": [
+      "restful",
+      "rest api"
+    ]
+  },
+  {
+    "name": "gRPC",
+    "terms": [
+      "grpc"
+    ]
+  },
+  {
+    "name": "SignalR",
+    "terms": [
+      "signalr"
+    ]
+  },
+  {
+    "name": "RabbitMQ",
+    "terms": [
+      "rabbitmq"
+    ]
+  },
+  {
+    "name": "Kafka",
+    "terms": [
+      "kafka"
+    ]
+  },
+  {
+    "name": "Elasticsearch",
+    "terms": [
+      "elasticsearch"
+    ]
+  },
+  {
+    "name": "Microservices",
+    "terms": [
+      "microservices",
+      "microservice"
+    ]
+  },
+  {
+    "name": "Unit Testing",
+    "terms": [
+      "unit testing",
+      "unit tests"
+    ]
+  },
+  {
+    "name": "xUnit",
+    "terms": [
+      "xunit"
+    ]
+  },
+  {
+    "name": "Selenium",
+    "terms": [
+      "selenium"
+    ]
+  },
+  {
+    "name": "Playwright",
+    "terms": [
+      "playwright"
+    ]
+  },
+  {
+    "name": "Machine Learning",
+    "terms": [
+      "machine learning",
+      "machine-learning"
+    ]
+  },
+  {
+    "name": "Data Analysis",
+    "terms": [
+      "data analysis"
+    ]
+  },
+  {
+    "name": "Pandas",
+    "terms": [
+      "pandas"
+    ]
+  },
+  {
+    "name": "Spark",
+    "terms": [
+      "spark",
+      "apache spark"
+    ]
+  },
+  {
+    "name": "Airflow",
+    "terms": [
+      "airflow"
+    ]
+  },
+  {
+    "name": "Power BI",
+    "terms": [
+      "power bi",
+      "power-bi"
+    ]
+  },
+  {
+    "name": "Tableau",
+    "terms": [
+      "tableau"
+    ]
+  },
+  {
+    "name": "Figma",
+    "terms": [
+      "figma"
+    ]
+  },
+  {
+    "name": "Agile",
+    "terms": [
+      "agile"
+    ]
+  },
+  {
+    "name": "Scrum",
+    "terms": [
+      "scrum"
+    ]
+  },
+  {
+    "name": "Product Management",
+    "terms": [
+      "product management"
+    ]
+  },
+  {
+    "name": "Technical Writing",
+    "terms": [
+      "technical writing"
+    ]
+  },
+  {
+    "name": "Networking",
+    "terms": [
+      "networking"
+    ]
+  },
+  {
+    "name": "Security",
+    "terms": [
+      "security",
+      "cybersecurity"
+    ]
+  },
+  {
+    "name": "Observability",
+    "terms": [
+      "observability",
+      "prometheus"
+    ]
+  }
+]

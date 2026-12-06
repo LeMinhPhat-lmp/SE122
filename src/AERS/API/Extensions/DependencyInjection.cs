@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
+using SignalRRedisOptions = Microsoft.AspNetCore.SignalR.StackExchangeRedis.RedisOptions;
 
 namespace API.Extensions;
 
@@ -74,9 +76,11 @@ public static class DependencyInjection
 
   // SignalR hub at /hubs/agent (decisions A21 to A23, A32). The JSON protocol is camelCase and writes explicit nulls,
   // because the contract says optional values are present with null.
-  public static IServiceCollection AddApiRealtime(this IServiceCollection services)
+  // Scale-out (A89): the Redis backplane lets an instance deliver a message to a connection held by another instance. It is
+  // controlled by Aers:Redis:UseBackplane (default true) and uses the Aers:Redis connection string and key prefix.
+  public static IServiceCollection AddApiRealtime(this IServiceCollection services, IConfiguration configuration)
   {
-    services
+    var signalR = services
       .AddSignalR()
       .AddJsonProtocol(options =>
       {
@@ -84,12 +88,31 @@ public static class DependencyInjection
         options.PayloadSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
       });
 
+    if (configuration.GetValue("Aers:Redis:UseBackplane", true))
+    {
+      signalR.AddStackExchangeRedis(_ => { });
+      services
+        .AddOptions<SignalRRedisOptions>()
+        .Configure<IOptions<Infrastructure.Options.RedisOptions>>((backplane, redis) =>
+        {
+          // The backplane opens its own connection from these options; it does not share the application multiplexer.
+          var parsed = ConfigurationOptions.Parse(redis.Value.ConnectionString);
+          parsed.AbortOnConnectFail = false;
+          parsed.ChannelPrefix = RedisChannel.Literal($"{redis.Value.KeyPrefix}signalr");
+          backplane.Configuration = parsed;
+        });
+    }
+
+    // A90: a graceful stop gets time to release the instance's mappings and let SignalR drain its connections.
+    services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(15));
+
     services
       .AddOptions<HubOptions>()
       .Configure<IOptions<RelayOptions>>((hubOptions, relayOptions) => hubOptions.MaximumReceiveMessageSize = relayOptions.Value.MaxMessageBytes);
 
     services.AddSingleton<IMessageRelay, SignalRMessageRelay>();
     services.AddSingleton<LiveConnectionTracker>();
+    services.AddHostedService<InstanceLivenessWorker>();
     services.AddHostedService<TaskTimeoutWorker>();
     services.AddHostedService<ConnectionTerminationSubscriber>();
 

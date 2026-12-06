@@ -1,0 +1,123 @@
+# AERS stack (contract A86, A87, A88): PostgreSQL, Redis, a one-shot migrator, two AERS instances and an Nginx load balancer.
+#
+#   cp deploy/.env.example deploy/.env      # then fill in AERS_REGISTRATION_KEY and POSTGRES_PASSWORD
+#   docker compose -f deploy/docker-compose.yml up --build -d
+#   docker compose -f deploy/docker-compose.yml down -v
+#
+# Agents connect through the load balancer: http://localhost:8080 (AERS_LB_PORT).
+#
+# ADD A THIRD INSTANCE (aers-3):
+#   1. copy the whole "aers-2" service block below and rename it "aers-3";
+#   2. change its Aers__Instance__Id to "aers-3" (ids are fixed, never random);
+#   3. add "server aers-3:8080 max_fails=2 fail_timeout=5s;" to the upstream in deploy/nginx/nginx.conf;
+#   4. add aers-3 to the depends_on of "lb";
+#   5. docker compose -f deploy/docker-compose.yml up -d aers-3 && docker compose -f deploy/docker-compose.yml restart lb
+
+x-aers-environment: &aers-environment
+  # Production exercises decision A10: the host refuses to start without a registration key.
+  ASPNETCORE_ENVIRONMENT: Production
+  ASPNETCORE_URLS: http://+:8080
+  Database__ConnectionString: "Host=postgres;Port=5432;Database=aers;Username=aers;Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}"
+  Aers__Redis__ConnectionString: redis:6379
+  Aers__Auth__RegistrationKeys__0: ${AERS_REGISTRATION_KEY:?AERS_REGISTRATION_KEY must be set in deploy/.env}
+  Aers__Instance__ExposeHeader: "true"
+
+name: aers
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aers
+      POSTGRES_USER: aers
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}
+    volumes:
+      - aers-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${AERS_POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aers -d aers"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AERS_REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot: applies the EF Core migrations and exits (decision A87). The instances start only after it succeeded, so two
+  # instances never migrate at the same time (decision A9).
+  migrator:
+    image: aers/api:local
+    build:
+      context: ..
+      dockerfile: src/AERS/Dockerfile
+    command: ["--migrate-only"]
+    restart: "no"
+    environment:
+      <<: *aers-environment
+      Aers__Instance__Id: migrator
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  aers-1:
+    image: aers/api:local
+    restart: unless-stopped
+    environment:
+      <<: *aers-environment
+      Aers__Instance__Id: aers-1
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  aers-2:
+    image: aers/api:local
+    restart: unless-stopped
+    environment:
+      <<: *aers-environment
+      Aers__Instance__Id: aers-2
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  lb:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "${AERS_LB_PORT:-8080}:80"
+    depends_on:
+      aers-1:
+        condition: service_healthy
+      aers-2:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/lb-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  aers-postgres-data:

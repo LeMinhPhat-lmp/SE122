@@ -1,7 +1,7 @@
 # AERS — Decision Log (Sổ ghi nhận quyết định thiết kế)
 
 **Đề tài:** Phát triển hệ thống backend cho Agent-to-Agent Runtime (AERS)
-**Revision:** R3 — đồng bộ Tuần 7 (R2 lập trước Tuần 4). Tài liệu thay thế `05-schema-index-and-decisions.md` (đã chuyển vào `archive/`).
+**Revision:** R6 — đồng bộ Tuần 10–12 (R3 đồng bộ Tuần 7; R2 lập trước Tuần 4). Tài liệu thay thế `05-schema-index-and-decisions.md` (đã chuyển vào `archive/`).
 **Mục đích:** tập trung hoá các quyết định thiết kế đã được đưa ra, trạng thái xác nhận, căn cứ và tài liệu chịu ảnh hưởng, nhằm tránh việc quyết định bị phân tán qua nhiều tài liệu.
 
 ## 1. Quy ước trạng thái
@@ -65,9 +65,9 @@ Các mục dưới đây được lập trong quá trình đồng bộ trước 
 | OD-7 | Loại bỏ định danh minh hoạ `cv-agent-001` và `agentId` khỏi payload đăng ký trong toàn bộ bộ tài liệu chuẩn. | Nhất quán với D-01. | Mô tả đề tài; Tổng quan component; Sequence Diagrams |
 | OD-8 | Thống nhất tham chiếu tên tệp: hậu tố `-v3` là chỉ số bộ tài liệu; protocol giữ nhãn phiên bản `v1.0`. | Tên tệp và nhãn nội dung trước đó không khớp. | Toàn bộ bộ tài liệu |
 
-## 3A. Quyết định Tuần 7 (Accepted)
+## 3A. Quyết định Tuần 7–9 (Approved)
 
-Các ADR dưới đây (`.ai/week-07/ADR-decisions`) do Lê Minh Phát (thành viên A) quyết định; trạng thái ghi trong ADR chuyển từ Proposed sang Accepted. Tài liệu chịu ảnh hưởng: Protocol Specification R3, Sequence Diagrams R3, Design Diagrams R3.
+Các ADR dưới đây (`.ai/week-07/ADR-decisions`) do Lê Minh Phát (thành viên A) quyết định. Các tệp ADR có thể vẫn ghi "Proposed" nhưng quyết định đã được chấp nhận; trong tài liệu này chúng có trạng thái **Approved**. ADR-W8-05, W9-01 và W9-03 không có trong thư mục ADR (chỉ ảnh hưởng phần B) và không được ghi nhận ở đây. Tài liệu chịu ảnh hưởng: Protocol Specification R3, Sequence Diagrams R3, Design Diagrams R3.
 
 | ADR | Quyết định | Lý do | Tài liệu chịu ảnh hưởng |
 |---|---|---|---|
@@ -83,15 +83,51 @@ Các ADR dưới đây (`.ai/week-07/ADR-decisions`) do Lê Minh Phát (thành v
 
 Kết quả cho các mục Open: OP-2 — key rate limit chốt là `{prefix}ratelimit:{callerAgentId}:{windowStart}` và ánh xạ kết nối là `{prefix}conn:{agentId}` (đã triển khai Tuần 6). OP-3 — ánh xạ HTTP chốt trong Spec 12.3 (`DEPTH_EXCEEDED`, `CYCLE_DETECTED`, `TASK_STATE_CONFLICT` 409; `TARGET_UNAVAILABLE` 503; `TASK_TIMEOUT` chỉ trong `task.result`).
 
-## 4. Vấn đề còn mở (Open)
+## 3B. Quyết định lô Tuần 10–12 (Approved (uỷ quyền))
+
+Lê Minh Phát (thành viên A) uỷ quyền cho bên soạn thảo giải quyết mọi lựa chọn của lô gộp Tuần 10 + 11 + 12; toàn bộ nội dung dưới đây có hiệu lực như Approved cho đến khi có revision điều chỉnh. Chi tiết ràng buộc: contract A70–A94 (`week-10/01-shared-contract.md`). Tài liệu chịu ảnh hưởng: Protocol Specification R6, Sequence Diagrams R6, Design Diagrams R6.
+
+| ID | Quyết định | Lý do | Tài liệu chịu ảnh hưởng |
+|---|---|---|---|
+| D10-01 | Reference Agent nằm trong thư viện `src/AERS.ReferenceAgents` (net10.0), chỉ tham chiếu `AERS.AgentClient`; card trong `agents/jobhunt/*.agent-card.json` là nguồn sự thật, nhúng làm resource. | Giữ server không biết domain; một nơi chứa logic, dùng lại cho console, demo và test. | Spec 14; Design D17 |
+| D10-02 | Logic rule-based xác định trên dữ liệu mẫu nhúng; không LLM, không mạng, không ngẫu nhiên, không đồng hồ trong đầu ra. | Test và demo tái lập được. | Spec 14 |
+| D10-03 | Chuỗi độ dài bất kỳ: đồ thị JobHunt cho demo thật, kết hợp hành vi `chain` của Dummy Agent cho A→B→C→D→… | Card đóng băng; test độ sâu cần Agent tổng quát. | Design D17, D18 |
+| D10-04 | Chu trình JobHunt do công ty mẫu dành riêng `Loopback Industries`: Company Research gọi `recommend_jobs` về Recommendation, AERS từ chối `CYCLE_DETECTED`. | Chu trình xác định, trung thực, nằm trong domain. | Spec 14; Design D18 |
+| D10-05 | Lan truyền lỗi: Task con thất bại thì Agent trả `failed` với `UPSTREAM_FAILED` và `details { capability, childCode, childTaskId }`. | Test đọc được nguyên nhân gốc qua chuỗi. | Spec 12.4 |
+| D10-06 | Client console `aers` xây trên `AgentHost` dùng lại được (register-or-resume, heartbeat, hub, ack, dừng có kiểm soát). | Một cài đặt vòng đời duy nhất. | Spec 6.6; Mô tả đề tài 19 |
+| D10-07 | Scenario runner thật trong `AERS.DummyAgent.Core`, chạy với server đang chạy; exit code theo PASS/FAIL; cấu hình server lấy từ profile demo. | Thay thế dry-run. | Tài liệu demo |
+| D10-08 | Demo chạy trong một tiến trình, ghi vết các invocation phía client; cây Task dựng từ dữ liệu `TaskInvocation`, không thêm endpoint REST. | Không đổi spec, không thêm bề mặt tấn công. | Design D18 |
+| D10-09 | Card đóng băng thắng bảng schema cũ của contract; Job Search bỏ qua lỗi làm giàu thông thường nhưng không bao giờ nuốt `CYCLE_DETECTED`/`DEPTH_EXCEEDED`. | Card có `additionalProperties:false` và đã được test Tuần 9 dùng; chu trình Loopback phải tới caller gốc. | Spec 12.4, 14 |
+| D11-01 | Chứng minh "AERS không orchestrate" bằng test kiến trúc (quét mã nguồn và assembly) cộng test runtime: audit chỉ có các sự kiện relay, mọi `task.created` do một Agent đã nhận `task.invoke` của Task cha tạo ra. | Bằng chứng cơ học cho báo cáo. | Mô tả đề tài 5; test matrix |
+| D12-01 | Load balancer Nginx round-robin, client chỉ WebSocket (`SkipNegotiation`), không sticky session. | Đơn giản nhất; chạy được với backplane. | Spec 13.6; Design D16 |
+| D12-02 | Scale-out SignalR bằng `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, tiền tố kênh `{KeyPrefix}signalr`, kết nối riêng cho backplane. | Đã có Redis. | Spec 13.1; Tech Stack A.6 |
+| D12-03 | Ánh xạ kết nối cũ của instance chết: khoá liveness `{prefix}instance:{id}:alive` (TTL 15 giây, làm mới mỗi 5 giây); ánh xạ của instance không sống bị coi là "không có kết nối". | SignalR bỏ qua âm thầm tin gửi tới connection id chết; cách này khôi phục `TARGET_UNAVAILABLE`. | Spec 13.3; Design D7 |
+| D12-04 | Định danh instance cố định theo dịch vụ compose (`aers-1`, `aers-2`), không ngẫu nhiên. | Dọn khi khởi động và liveness cần định danh ổn định. | Spec 13.2 |
+| D12-05 | Migration trong compose chạy bằng dịch vụ một lần `migrator` (`API --migrate-only`); các instance khởi động sau. | Không migrate đồng thời (A9). | Spec 13.7; Design D16 |
+| D12-06 | Header `X-Aers-Instance` trên mọi response HTTP và phương thức hub `Whoami`. | Bằng chứng phân tải không cần đọc log. | Spec 2.4, 6.7 |
+| D12-07 | Test nhiều instance: hai `WebApplicationFactory<Program>` dùng chung PostgreSQL và Redis Testcontainers (trong tiến trình), cộng script chaos bash cho stack compose thật. | Test nhanh kiểu CI và drill thực tế. | Test matrix |
+| D12-08 | Phạm vi "tải" của Tuần 12 là scenario `scale-smoke` (20 Agent, 200 Task) chứng minh phân tải và không mất Task; load test thật ở Tuần 14. | Theo kế hoạch. | Kế hoạch Tuần 12, 14 |
+| D-ACK | `AgentHost` gửi `task.ack` sau khi kết quả terminal đã được xử lý (trước đó không client nào gửi, kết quả bị gửi lại sau mọi lần nối). | Đóng khoảng trống của Tuần 7. | Spec 6.6; Design D11, D13 |
+
+
+## 4. Vấn đề còn mở (Open) và các mục đã giải quyết
+
+### 4.1. Đã giải quyết (ID giữ nguyên)
+
+| ID | Vấn đề | Kết luận (R6) |
+|---|---|---|
+| OD-3 | Khi Policy từ chối, có tạo Task ở trạng thái `failed` hay không. | **Không tạo Task.** Chỉ trả lỗi cho caller và ghi audit `policy.rejected { errorCode }`. Cạnh `submitted → failed` chỉ còn cho timeout và lỗi dispatch (Spec 3.1, 9.4; Design D15). |
+| OP-1 | Cách truyền Agent API key tại bước thiết lập kết nối SignalR. | Header `X-Api-Key` trên request negotiate và transport; không bao giờ ở query string (Spec 8.4). |
+| OP-2 | Định dạng key Redis. | `{prefix}ratelimit:{callerAgentId}:{windowStart}`; `{prefix}conn:{agentId}`; thêm `{prefix}instance:{id}:alive` và các kênh `{prefix}signalr*` (Design D7). |
+| OP-3 | Ánh xạ HTTP status cho các mã lỗi Task khi phát sinh ở REST. | Chốt ở Spec 12.3 (ADR Tuần 7); không đổi ở R6. |
+
+### 4.2. Còn mở
 
 | ID | Vấn đề | Đề xuất tạm thời | Thời điểm cần chốt |
 |---|---|---|---|
-| OD-3 | Khi Policy từ chối, có tạo Task ở trạng thái `failed` hay không. Spec 3.1 và state diagram cho phép `submitted → failed`; lifecycle định nghĩa Task `submitted` sau khi Policy qua. | Không tạo Task; chỉ trả lỗi và ghi audit `policy.rejected`. | Trước Tuần 6 |
-| OP-1 | Cách truyền Agent API key tại bước thiết lập kết nối SignalR. | Cùng key `X-Api-Key`; cơ chế truyền cụ thể theo khả năng của client. | Tuần 6 |
-| OP-2 | Định dạng key Redis cho rate limit và ánh xạ `agentId → connectionId`. | `aers:ratelimit:{callerAgentId}:{windowStart}`; `aers:conn:{agentId}`. | Tuần 6–8 |
-| OP-3 | Ánh xạ HTTP status cho các mã `DEPTH_EXCEEDED`, `CYCLE_DETECTED`, `TARGET_UNAVAILABLE`, `TASK_TIMEOUT` khi phát sinh ở endpoint REST. | Chốt cùng Task Manager. | Tuần 6–8 |
 | OP-4 | Cơ chế xoay vòng/khôi phục Agent API key; hỗ trợ JWT. | Ngoài phạm vi MVP. | Sau MVP |
+
+Không có quyết định mới nào ở R6 cần nhóm xác nhận thêm: toàn bộ mục 3B đã được uỷ quyền.
 
 ## 5. Lịch sử sửa đổi
 
@@ -99,3 +135,4 @@ Kết quả cho các mục Open: OP-2 — key rate limit chốt là `{prefix}rat
 |---|---|
 | R2 | Lập tài liệu; hợp nhất các quyết định từ `05-schema-index-and-decisions.md` (archive), Protocol Specification R1 và các quyết định trước Tuần 4; bổ sung các mục Adopted R2 và Open. |
 | R3 | Đồng bộ Tuần 7: thêm mục 3A (chín ADR Accepted); cập nhật OP-2 và OP-3. |
+| R6 | Đồng bộ Tuần 10–12: thêm mục 3B (D10-01…D10-09, D11-01, D12-01…D12-08, D-ACK, Approved (uỷ quyền)); chuyển các ADR Tuần 7–9 sang trạng thái Approved; OD-3, OP-1, OP-2, OP-3 chuyển sang "đã giải quyết" (mục 4.1), OP-4 còn mở. |

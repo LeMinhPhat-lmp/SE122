@@ -58,12 +58,16 @@ public sealed class DummyAgentAsyncTests
   }
 
   [Fact]
-  public void ScenarioRunner_ReportsSupportedScenarios()
+  public async Task ScenarioRunner_ListsTheEighteenScenariosAndRejectsUnknownNames()
   {
     var runner = new ScenarioRunner();
 
+    Assert.Equal(18, runner.SupportedScenarios.Count);
     Assert.Contains("caller-offline", runner.SupportedScenarios);
-    Assert.True(runner.RunDry("cycle").Passed);
-    Assert.False(runner.RunDry("unknown").Passed);
+    Assert.Contains("jobhunt-loopback", runner.SupportedScenarios);
+    using var http = new HttpClient { BaseAddress = new Uri("http://localhost/") };
+    var result = await runner.RunAsync("unknown", new ScenarioContext { BaseUrl = http.BaseAddress!, RegistrationKey = "k", Http = http });
+    Assert.False(result.Passed);
+    Assert.Contains("Unknown scenario", result.Message);
   }
 }

@@ -1,0 +1,22 @@
+# Demo server profile (contract A91). Layer it over the base file:
+#
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml up --build -d
+#
+# Short timeouts and a low recursion depth make the failure acts of the demo and of the scenarios finish in seconds. These values
+# are not suitable for real workloads; the production-like defaults are documented in deploy/.env.example.
+
+x-aers-demo-profile: &aers-demo-profile
+  Aers__Tasks__DefaultTaskTimeoutSeconds: "8"
+  Aers__Tasks__TimeoutScanIntervalSeconds: "1"
+  Aers__Tasks__TargetDisconnectGraceSeconds: "4"
+  Aers__Policy__MaxRecursionDepth: "3"
+  Aers__Policy__RateLimit__WindowSeconds: "5"
+  Aers__Policy__RateLimit__MaxTasksPerWindow: "20"
+
+services:
+  aers-1:
+    environment:
+      <<: *aers-demo-profile
+  aers-2:
+    environment:
+      <<: *aers-demo-profile

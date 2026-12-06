@@ -1,0 +1,86 @@
+[
+  {
+    "name": "Acme",
+    "industry": "Technology",
+    "sizeBand": "medium",
+    "summary": "A mid-sized product company building small business software.",
+    "rating": 4.2
+  },
+  {
+    "name": "Globex Software",
+    "industry": "Software",
+    "sizeBand": "large",
+    "summary": "A large software house with regional delivery centers.",
+    "rating": 4.0
+  },
+  {
+    "name": "Initech Vietnam",
+    "industry": "Consulting",
+    "sizeBand": "medium",
+    "summary": "A consulting and outsourcing firm for enterprise clients.",
+    "rating": 3.6
+  },
+  {
+    "name": "Umbrella Analytics",
+    "industry": "Data and Analytics",
+    "sizeBand": "medium",
+    "summary": "An analytics company focused on reporting and machine learning.",
+    "rating": 3.9
+  },
+  {
+    "name": "Stark Logistics",
+    "industry": "Logistics",
+    "sizeBand": "large",
+    "summary": "A logistics operator with in-house fleet and warehouse software.",
+    "rating": 3.8
+  },
+  {
+    "name": "Wayne Digital",
+    "industry": "Fintech",
+    "sizeBand": "large",
+    "summary": "A digital payments provider operating across several countries.",
+    "rating": 4.4
+  },
+  {
+    "name": "Hooli Labs",
+    "industry": "Cloud",
+    "sizeBand": "large",
+    "summary": "A cloud platform lab building developer infrastructure.",
+    "rating": 4.1
+  },
+  {
+    "name": "Pied Piper Cloud",
+    "industry": "Cloud",
+    "sizeBand": "small",
+    "summary": "A small cloud storage startup with a strong engineering culture.",
+    "rating": 4.5
+  },
+  {
+    "name": "Vandelay Systems",
+    "industry": "Enterprise Software",
+    "sizeBand": "small",
+    "summary": "A small vendor of ERP customization and implementation services.",
+    "rating": 3.4
+  },
+  {
+    "name": "Soylent Data",
+    "industry": "Data and Analytics",
+    "sizeBand": "small",
+    "summary": "A small data engineering consultancy.",
+    "rating": 3.2
+  },
+  {
+    "name": "Cyberdyne Robotics",
+    "industry": "Robotics",
+    "sizeBand": "medium",
+    "summary": "A robotics company building embedded and control software.",
+    "rating": 3.7
+  },
+  {
+    "name": "Loopback Industries",
+    "industry": "Integration",
+    "sizeBand": "small",
+    "summary": "A reserved fixture company used to demonstrate call cycles.",
+    "rating": 3.0
+  }
+]

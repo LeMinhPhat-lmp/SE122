@@ -5,6 +5,10 @@
   <Folder Name="/test/">
     <Project Path="test/AERS.UnitTests/AERS.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/EvidenceReport/EvidenceReport.csproj" />
+    <Project Path="tools/EvidenceReport.Tests/EvidenceReport.Tests.csproj" />
+  </Folder>
   <Folder Name="/src/AERS/">
     <Project Path="src/AERS.AgentClient/AERS.AgentClient.csproj" />
     <Project Path="src/AERS.DummyAgent.Core/AERS.DummyAgent.Core.csproj" />

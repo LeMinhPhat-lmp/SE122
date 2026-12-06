@@ -1,4 +1,5 @@
 using API.Extensions;
+using API.Middleware;
 using API.Realtime;
 using Application.Extensions;
 using Application.Interfaces.Runtime;
@@ -22,7 +23,7 @@ builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 
 // From API layer
 builder.Services.AddApiServices();
 builder.Services.AddApiAuthentication();
-builder.Services.AddApiRealtime();
+builder.Services.AddApiRealtime(builder.Configuration);
 
 // From Infrastructure layer
 builder.Services.AddInfrastructureServices();
@@ -34,6 +35,23 @@ builder.Services.AddApplicationServices();
 builder.Services.AddApplicationValidators();
 
 var app = builder.Build();
+
+// Decision A87: "--migrate-only" applies the migrations and exits, without starting Kestrel (compose "migrator" service).
+if (args.Contains("--migrate-only"))
+{
+  try
+  {
+    using var migrationScope = app.Services.CreateScope();
+    await migrationScope.ServiceProvider.GetRequiredService<AersDbContext>().Database.MigrateAsync();
+    app.Logger.LogInformation("Database migrations applied.");
+    return 0;
+  }
+  catch (Exception ex)
+  {
+    app.Logger.LogCritical(ex, "Database migration failed.");
+    return 1;
+  }
+}
 
 // Decision A9: migrations are applied automatically in Development only; other environments apply them with a separate command.
 if (app.Environment.IsDevelopment())
@@ -58,6 +76,9 @@ using (var purgeScope = app.Services.CreateScope())
   }
 }
 
+// First in the pipeline: the instance header must also be on the responses written by the exception handler (A88).
+app.UseMiddleware<InstanceHeaderMiddleware>();
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -74,5 +95,6 @@ app.MapControllers();
 app.MapHub<AgentHub>("/hubs/agent");
 
 app.Run();
+return 0;
 
 public partial class Program;

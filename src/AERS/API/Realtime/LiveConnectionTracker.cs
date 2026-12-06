@@ -31,4 +31,8 @@ public sealed class LiveConnectionTracker
   }
 
   public int Count => connections.Count;
+
+  /// <summary>The agent id and connection id of every connection open on this instance (used by the graceful shutdown, A90).</summary>
+  public IReadOnlyList<(Guid AgentId, string ConnectionId)> Snapshot() =>
+    connections.Select(pair => (pair.Key, pair.Value.ConnectionId)).ToList();
 }
