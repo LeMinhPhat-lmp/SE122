@@ -9,6 +9,7 @@ using Application.Interfaces.Policies;
 using Application.Interfaces.Runtime;
 using Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -542,21 +543,52 @@ public sealed class SecurityIntegrationTests(DiscoveryIntegrationFixture fixture
   [DockerFact]
   public async Task IT_W8_25_DisabledTerminatorRejectsSurvivingMessages()
   {
-    // Without the revocation broadcast the connection survives; the per-message active-agent check is the second line of defense.
+    // Without the revocation broadcast a WebSocket connection survives; the per-message active-agent check is the second line of defense.
     using var variant = fixture.CreateVariant(configureServices: services =>
     {
       services.RemoveAll<IConnectionTerminator>();
       services.AddSingleton<IConnectionTerminator, NoOpConnectionTerminator>();
     });
     var agent = await variant.RegisterAsync("agent", domain, "echo");
-    await using var client = await variant.ConnectAsync(agent);
+    await using var connection = new Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder()
+      .WithUrl(variant.HubUri, options =>
+      {
+        options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+        options.SkipNegotiation = true;
+        options.WebSocketFactory = async (context, ct) =>
+        {
+          var ws = variant.Server.CreateWebSocketClient();
+          ws.ConfigureRequest = req => req.Headers["X-Api-Key"] = agent.ApiKey;
+          return await ws.ConnectAsync(context.Uri, ct);
+        };
+      })
+      .Build();
+    await connection.StartAsync();
 
     (await variant.DeregisterAsync(agent)).Dispose();
-    await TestWait.StaysFalseAsync(() => !client.IsConnected, TimeSpan.FromMilliseconds(700), "the connection closing although the terminator is disabled");
+    await TestWait.StaysFalseAsync(() => connection.State != Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected, TimeSpan.FromMilliseconds(700), "the connection closing although the terminator is disabled");
 
-    Assert.Equal("AUTHENTICATION_FAILED", (await client.CreateAsync(agent.AgentId, "echo")).ErrorCode());
-    Assert.Equal("AUTHENTICATION_FAILED", (await client.AckAsync(Guid.NewGuid())).ErrorCode());
-    Assert.Equal("AUTHENTICATION_FAILED", (await client.SendResultAsync(Guid.NewGuid(), "completed", new { }, null)).ErrorCode());
+    var createAck = await connection.InvokeAsync<JsonElement>("Send", JsonSerializer.SerializeToElement(new
+    {
+      messageType = "task.create",
+      correlationId = (string?)null,
+      payload = new { targetAgentId = agent.AgentId, capability = "echo", input = new { }, parentTaskId = (Guid?)null }
+    }));
+    var ackAck = await connection.InvokeAsync<JsonElement>("Send", JsonSerializer.SerializeToElement(new
+    {
+      messageType = "task.ack",
+      correlationId = (string?)null,
+      payload = new { taskId = Guid.NewGuid() }
+    }));
+    var resultAck = await connection.InvokeAsync<JsonElement>("Send", JsonSerializer.SerializeToElement(new
+    {
+      messageType = "task.result",
+      correlationId = (string?)null,
+      payload = new { taskId = Guid.NewGuid(), status = "completed", output = new { }, error = (object?)null }
+    }));
+    Assert.Equal("AUTHENTICATION_FAILED", createAck.ErrorCode());
+    Assert.Equal("AUTHENTICATION_FAILED", ackAck.ErrorCode());
+    Assert.Equal("AUTHENTICATION_FAILED", resultAck.ErrorCode());
   }
 
   [DockerFact]

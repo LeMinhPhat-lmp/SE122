@@ -66,6 +66,7 @@ public sealed class RecordingHubClient : IAsyncDisposable
       {
         HubUrl = factory.HubUri,
         ApiKey = apiKey,
+        AutoAcknowledge = false,
         ResultSendRetryCount = 0,
         ResultSendRetryDelay = TimeSpan.FromMilliseconds(50)
       },

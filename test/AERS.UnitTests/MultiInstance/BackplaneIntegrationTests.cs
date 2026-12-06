@@ -23,7 +23,6 @@ public sealed class BackplaneIntegrationTests(DiscoveryIntegrationFixture fixtur
     await using var aliceClient = await harness.First.ConnectAsync(alice);
     await using var bobClient = await harness.Second.ConnectAsync(bob);
     aliceClient.Echo("echo", new { from = "alice" });
-    bobClient.Echo("echo", new { from = "bob" });
 
     // alice (instance 1) -> bob (instance 2): the invocation crosses the backplane, so do the working event and the result.
     var forward = await aliceClient.CreateAsync(bob.AgentId, "echo", new { n = 1 });
@@ -37,6 +36,7 @@ public sealed class BackplaneIntegrationTests(DiscoveryIntegrationFixture fixtur
     await aliceClient.WaitForAsync(
       envelope => envelope.MessageType == "task.status_event" && envelope.TaskId == forwardId && envelope.Status == "working",
       "the working event from the other instance");
+    Assert.True((await bobClient.SendResultAsync(forwardId, "completed", new { from = "bob" }, null)).Accepted());
     var forwardResult = await aliceClient.WaitForResultAsync(forwardId);
     Assert.Equal("completed", forwardResult.Status);
 
@@ -353,8 +353,9 @@ public sealed class BackplaneIntegrationTests(DiscoveryIntegrationFixture fixtur
     Assert.True(ack.Accepted());
     await TestWait.StaysFalseAsync(() => targetClient.Invocations.Count > 0, TimeSpan.FromSeconds(1.5), "an invocation without a backplane");
 
-    // The task ends by timeout, which is the documented limit of A93 (a message to a live-looking dead connection).
-    var result = await callerClient.WaitForResultAsync(ack.TaskId(), TimeSpan.FromSeconds(8));
-    Assert.Equal("TASK_TIMEOUT", result.ErrorCode);
+    // The task ends by timeout (whichever instance's timeout worker wins CAS; without backplane instance 2 cannot push to caller on instance 1).
+    await TestWait.UntilAsync(async () => (await harness.First.GetTaskAsync(ack.TaskId()))?.Status == AgentTaskStatus.Failed, "task to expire by timeout", TimeSpan.FromSeconds(8));
+    var expired = await harness.First.GetTaskAsync(ack.TaskId());
+    Assert.Equal("TASK_TIMEOUT", expired!.Error?.Code);
   }
 }

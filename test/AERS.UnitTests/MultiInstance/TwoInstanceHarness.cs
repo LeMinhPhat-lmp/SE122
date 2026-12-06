@@ -57,9 +57,9 @@ public sealed class TwoInstanceHarness : IDisposable
     First.RegisterAsync(name, Domain, capabilityNames);
 
   /// <summary>Redis key of the liveness marker of an instance, as written by <see cref="RedisInstanceLiveness"/>.</summary>
-  public string LivenessKey(AersTestFactory instance) => RedisInstanceLiveness.Key(instance.KeyPrefix, instance.InstanceId);
+  public string LivenessKey(AersTestFactory instance) => RedisInstanceLiveness.Key(First.KeyPrefix, instance.InstanceId);
 
-  public string MappingKey(AersTestFactory instance, Guid agentId) => $"{instance.KeyPrefix}conn:{agentId:D}";
+  public string MappingKey(AersTestFactory instance, Guid agentId) => $"{First.KeyPrefix}conn:{agentId:D}";
 
   public Task WaitUntilAliveAsync(AersTestFactory instance) =>
     TestWait.UntilAsync(async () => await instance.RedisDb.KeyExistsAsync(LivenessKey(instance)), $"{instance.InstanceId} to be alive");

@@ -300,7 +300,7 @@ public sealed class TaskHubIntegrationTests(DiscoveryIntegrationFixture fixture)
     var target = await RegisterAsync("invalid-input-target", Capability("echo", EchoSchema()));
     await using var connection = await ConnectAsync(caller.ApiKey);
     var ack = await connection.InvokeAsync<JsonElement>("Send",
-      Envelope("task.create", new { targetAgentId = target.AgentId, capability = "echo", input = new { wrong = true }, parentTaskId = (Guid?)null }));
+      Envelope("task.create", new { targetAgentId = target.AgentId, capability = "echo", input = new { message = 123 }, parentTaskId = (Guid?)null }));
     Assert.Equal("VALIDATION_ERROR", ack.GetProperty("error").GetProperty("code").GetString());
     Assert.Contains(ack.GetProperty("error").GetProperty("details").GetProperty("errors").EnumerateArray(),
       error => error.GetProperty("path").GetString() == "/payload/input/message");

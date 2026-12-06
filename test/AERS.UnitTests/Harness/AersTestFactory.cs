@@ -97,6 +97,8 @@ public sealed class AersTestFactory : WebApplicationFactory<Program>
   {
     var client = new RecordingHubClient(this, agent, apiKeyOverride ?? agent.ApiKey);
     await client.StartAsync();
+    if (apiKeyOverride is null)
+      await TestWait.UntilAsync(async () => await RedisDb.KeyExistsAsync($"{KeyPrefix}conn:{agent.AgentId:D}"), $"connection binding for {agent.AgentId:D}");
     return client;
   }
 
