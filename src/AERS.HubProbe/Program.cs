@@ -29,7 +29,12 @@ TaskCompletionSource<JsonElement> ResultFor(string taskId) =>
   pending.GetOrAdd(taskId, _ => new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously));
 
 var connection = new HubConnectionBuilder()
-  .WithUrl(options["url"].TrimEnd('/') + "/hubs/agent", http => http.Headers["X-Api-Key"] = options["key"])
+  .WithUrl(options["url"].TrimEnd('/') + "/hubs/agent", http =>
+  {
+    http.Headers["X-Api-Key"] = options["key"];
+    http.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+    http.SkipNegotiation = true;
+  })
   .AddJsonProtocol(json => json.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase)
   .Build();
 

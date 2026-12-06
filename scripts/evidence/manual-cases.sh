@@ -87,7 +87,7 @@ case_T1() {
   serve_bg B t1 --behavior silent
   out=$(call_as A "$ID_B" --wait 25); evidence T1 "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
   if echo "$out" | grep -q TASK_TIMEOUT; then
-    have_sql && evidence T1 "row: $(sql "select status, error->>'code' from tasks where caller_agent_id='$ID_A' order by created_at desc limit 1")"
+    have_sql && evidence T1 "row: $(sql "select status, \"Error\"->>'code' from tasks where caller_agent_id='$ID_A' order by created_at desc limit 1")"
     result T1 PASS "caller received failed TASK_TIMEOUT"
   else result T1 FAIL "no TASK_TIMEOUT in the call output"; fi
 }
@@ -98,7 +98,7 @@ case_T2() {
   task=$(latest_task "$ID_A"); evidence T2 "task=$task acknowledged_at before watch: '$(sql "select acknowledged_at from tasks where id='$task'")'"
   out=$(timeout 5 dotnet "$ROOT/src/AERS.HubProbe/bin/Debug/net10.0/AERS.HubProbe.dll" watch --url "$BASE_URL" --key "$KEY_A" 2>&1 | redact || true)
   evidence T2 "watch output: $(echo "$out" | grep -c 'task.result') task.result line(s)"
-  if echo "$out" | grep -q "$task" && [ -z "$(sql "select acknowledged_at from tasks where id='$task'")" ]; then result T2 PASS "result redelivered on connect, still unacknowledged without auto-ack"
+  if [ -n "$task" ] && echo "$out" | grep -q "$task" && [ -z "$(sql "select acknowledged_at from tasks where id='$task'")" ]; then result T2 PASS "result redelivered on connect, still unacknowledged without auto-ack"
   else result T2 FAIL "no redelivery observed"; fi
   echo "$task" > "$WORK/t2-task"
 }
@@ -126,7 +126,7 @@ case_T5() {
   need_sql T5 || return 0
   serve_bg B t5 --behavior silent; call_as A "$ID_B" --wait 0 >/dev/null; sleep 0.5; kill "$LAST_PID" 2>/dev/null || true
   sleep 14
-  row=$(sql "select status, error->>'code', error->>'retryable' from tasks where caller_agent_id='$ID_A' order by created_at desc limit 1")
+  row=$(sql "select status, \"Error\"->>'code', \"Error\"->>'retryable' from tasks where caller_agent_id='$ID_A' order by created_at desc limit 1")
   evidence T5 "row: $row"
   [ -n "$REDIS" ] && evidence T5 "disconnected set: $(rediscli ZRANGE aers:disconnected 0 -1 | tr '\n' ' ')"
   if echo "$row" | grep -q 'TARGET_UNAVAILABLE'; then result T5 PASS "failed TARGET_UNAVAILABLE after the grace period"; else result T5 FAIL "unexpected row: $row"; fi
