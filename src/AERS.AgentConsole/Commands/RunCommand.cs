@@ -1,13 +1,14 @@
 using System.Text.Json;
 using AERS.AgentClient;
 using AERS.AgentClient.Hosting;
+using AERS.AgentConsole.Cli;
 using AERS.DummyAgent.Core.Behaviors;
 using AERS.DummyAgent.Core.Hosting;
 using AERS.ReferenceAgents;
 using AERS.ReferenceAgents.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace AERS.AgentConsole;
+namespace AERS.AgentConsole.Commands;
 
 /// <summary>
 /// <c>aers run &lt;agent|file.json&gt;</c>: hosts a JobHunt reference agent by short name, or a card file whose capabilities are
@@ -20,10 +21,10 @@ internal static class RunCommand
 
   public static async Task<int> RunAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
   {
-    if (arguments.Positional.Count != 1)
+    if (arguments.SubArguments.Count != 1)
       throw new ArgumentException($"Usage: run <{string.Join('|', ReferenceAgentCatalog.All.Keys)}|file.json> [--name n] [--domain d] [--capability-behavior b] [--verbose]");
 
-    var source = arguments.Positional[0];
+    var source = arguments.SubArguments[0];
     var loggerFactory = new ConsoleLoggerFactory(arguments.Has("verbose") ? LogLevel.Debug : LogLevel.Information);
     IReferenceAgent? reference = ReferenceAgentCatalog.All.TryGetValue(source, out var create) ? create() : null;
     var card = reference is not null ? reference.Card : ReadCard(source);
@@ -64,7 +65,7 @@ internal static class RunCommand
     await Task.WhenAny(host.Running, Task.Delay(Timeout.Infinite, cancellationToken));
     await host.StopAsync();
     Console.WriteLine($"[{card.Name}] stopped: {host.StopReason}");
-    return host.StopReason == "stopped" ? 0 : 1;
+    return host.StopReason == "stopped" ? ExitCodes.Success : ExitCodes.Failed;
   }
 
   private static AgentCardSubmission ReadCard(string path)

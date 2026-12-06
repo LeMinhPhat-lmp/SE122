@@ -8,8 +8,9 @@ internal static class RecursiveDemoCommand
 {
   public static async Task<int> RunAsync(ConsoleArguments arguments, CancellationToken cancellationToken)
   {
-    arguments.RequireOnly("base-url", "registration-key", "act", "domain", "max-wait", "json", "no-color");
+    arguments.RequireOnly("base-url", "url", "registration-key", "act", "domain", "max-wait", "json", "no-color");
     var settings = ConsoleSettings.Resolve(arguments);
+    var registrationKey = settings.RequireRegistrationKey();
     var options = new DemoOptions(
       DemoOptions.ParseActs(arguments.Get("act")),
       arguments.Get("domain") ?? DemoOptions.DefaultDomain,
@@ -18,7 +19,7 @@ internal static class RecursiveDemoCommand
     var maxWait = arguments.Get("max-wait") is { } text
       ? double.TryParse(text, out var seconds) && seconds > 0 ? TimeSpan.FromSeconds(seconds) : throw new ArgumentException("'--max-wait' must be a positive number of seconds.")
       : TimeSpan.FromSeconds(25);
-    var environment = new DemoEnvironment { BaseUrl = settings.BaseUrl, RegistrationKey = settings.RegistrationKey, MaxWait = maxWait };
+    var environment = new DemoEnvironment { BaseUrl = settings.BaseUrl, RegistrationKey = registrationKey, MaxWait = maxWait };
 
     Action<string> write = options.Json ? _ => { } : Console.WriteLine;
     write($"AERS recursive demo against {settings.BaseUrl} (domain '{options.Domain}')");

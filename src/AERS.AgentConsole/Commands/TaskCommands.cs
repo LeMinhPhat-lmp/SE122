@@ -1,7 +1,8 @@
 using System.Text.Json;
 using AERS.AgentClient;
+using AERS.AgentConsole.Cli;
 
-namespace AERS.AgentConsole;
+namespace AERS.AgentConsole.Commands;
 
 /// <summary><c>aers watch &lt;taskId&gt;</c> and <c>aers inspect &lt;taskId&gt; [--follow]</c>. Both use REST only.</summary>
 internal static class TaskCommands
@@ -22,11 +23,11 @@ internal static class TaskCommands
       }
 
       if (task.Status is "completed" or "failed")
-        return task.Status == "completed" ? 0 : 1;
+        return task.Status == "completed" ? ExitCodes.Success : ExitCodes.Failed;
       if (DateTimeOffset.UtcNow >= deadline)
       {
         Console.Error.WriteLine("Timed out while watching; the task is still running.");
-        return 1;
+        return ExitCodes.Failed;
       }
 
       await Task.Delay(1000, cancellationToken);
@@ -48,12 +49,12 @@ internal static class TaskCommands
       catch (AersApiException ex) when (ex.Code == "TASK_ACCESS_FORBIDDEN")
       {
         Console.Error.WriteLine($"Task {taskId:D} is not readable by this identity (only its caller and target may read it). Use --agent-key or AERS__ApiKey of one of them.");
-        return 1;
+        return ExitCodes.Failed;
       }
 
       Console.WriteLine(JsonSerializer.Serialize(task, CliSession.OutputJson));
       if (!arguments.Has("follow"))
-        return 0;
+        return ExitCodes.Success;
 
       // A reference agent that fails because of a child names it in error.details.childTaskId; follow it to the root cause.
       if (task.Error?.Details is { ValueKind: JsonValueKind.Object } details
@@ -62,14 +63,14 @@ internal static class TaskCommands
           && Guid.TryParse(child.GetString(), out var next))
         taskId = next;
       else
-        return 0;
+        return ExitCodes.Success;
     }
 
-    return 0;
+    return ExitCodes.Success;
   }
 
   private static Guid ParseTaskId(ConsoleArguments arguments) =>
-    arguments.Positional.Count == 1 && Guid.TryParse(arguments.Positional[0], out var id)
+    arguments.SubArguments.Count == 1 && Guid.TryParse(arguments.SubArguments[0], out var id)
       ? id
       : throw new ArgumentException($"Usage: {arguments.Command} <taskId>");
 }

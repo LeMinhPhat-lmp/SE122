@@ -1,7 +1,8 @@
 using System.Text.Json;
 using AERS.AgentClient;
+using AERS.AgentConsole.Cli;
 
-namespace AERS.AgentConsole;
+namespace AERS.AgentConsole.Commands;
 
 /// <summary>
 /// <c>aers call --capability c [--target id] --input '{...}' [--input-file f] [--wait s] [--async] [--parent id]</c>.
@@ -12,6 +13,9 @@ internal static class CallCommand
 {
   public static async Task<int> RunAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
   {
+    if (arguments.SubArguments.Count > 0)
+      throw new ArgumentException("Usage: call --capability c [--target id] [--input '{...}' | --input-file f] [--wait s] [--async] [--parent id]");
+
     var capability = arguments.Get("capability") ?? throw new ArgumentException("'--capability' is required.");
     var input = ReadInput(arguments);
     var parent = arguments.Get("parent") is { } parentText
@@ -47,7 +51,7 @@ internal static class CallCommand
       if (found is null)
       {
         Console.Error.WriteLine($"No online agent offering '{capability}' in domain {settings.Domain}.");
-        return 1;
+        return ExitCodes.Failed;
       }
 
       target = found.AgentId;
@@ -57,7 +61,7 @@ internal static class CallCommand
     var handle = await connection.SubmitAsync(target, capability, input, parent, cancellationToken);
     Console.WriteLine($"task {handle.TaskId:D} submitted (status {handle.Status})");
     if (arguments.Has("async"))
-      return 0;
+      return ExitCodes.Success;
 
     TaskOutcome outcome;
     try
@@ -67,7 +71,7 @@ internal static class CallCommand
     catch (TimeoutException ex)
     {
       Console.Error.WriteLine($"{ex.Message} Use 'aers watch {handle.TaskId:D}' to follow it.");
-      return 1;
+      return ExitCodes.Failed;
     }
 
     Console.WriteLine($"status {outcome.Status}");
@@ -75,7 +79,7 @@ internal static class CallCommand
       Console.WriteLine(JsonSerializer.Serialize(output, CliSession.OutputJson));
     if (outcome.Error is { } error)
       Console.WriteLine($"error {error.Code}: {error.Message}{(error.Details is { } details ? " " + details.GetRawText() : string.Empty)}");
-    return outcome.Status == "completed" ? 0 : 1;
+    return outcome.Status == "completed" ? ExitCodes.Success : ExitCodes.Failed;
   }
 
   private static JsonElement ReadInput(ConsoleArguments arguments)

@@ -1,3 +1,8 @@
 using AERS.AgentConsole.Cli;
 
-return await ConsoleApp.RunAsync(args);
+namespace AERS.AgentConsole;
+
+internal static class Program
+{
+  public static Task<int> Main(string[] args) => ConsoleApp.RunAsync(args);
+}
