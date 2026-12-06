@@ -56,6 +56,55 @@ public sealed class AgentHostTests
   }
 
   [Fact]
+  public async Task Ack_FollowsResultReceivedAndHandleCompletionPublication()
+  {
+    var transport = new FakeHubTransport();
+    await using var connection = CreateConnection(transport);
+    await connection.StartAsync();
+    var taskId = Guid.NewGuid();
+    transport.Respond = _ => FakeHubTransport.Json(
+      $$"""{"accepted":true,"taskId":"{{taskId:D}}","status":"working","error":null}""");
+    var handle = await connection.SubmitAsync(Guid.NewGuid(), "echo", FakeHubTransport.Json("{}"));
+
+    var events = new List<string>();
+    var continuationSeen = new TaskCompletionSource<TaskOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+    _ = handle.Completion.ContinueWith(task =>
+    {
+      continuationSeen.TrySetResult(task.Result);
+    }, TaskScheduler.Default);
+
+    connection.ResultReceived += (id, duplicate) =>
+    {
+      if (id == taskId && !duplicate)
+      {
+        lock (events)
+          events.Add("result-received");
+      }
+    };
+    var handleCompletedWhenAckSent = false;
+    transport.Respond = envelope =>
+    {
+      if (envelope.GetProperty("messageType").GetString() == "task.ack")
+      {
+        handleCompletedWhenAckSent = handle.Completion.IsCompleted;
+        lock (events)
+          events.Add("task.ack");
+      }
+
+      return FakeHubTransport.Json("""{"accepted":true,"taskId":null,"status":null,"error":null}""");
+    };
+
+    await transport.PushAsync("task.result", new { taskId, status = "completed", output = new { ok = true }, error = (object?)null });
+    await TestWait.UntilAsync(() => transport.Of("task.ack").Count == 1, "task.ack to be sent");
+    var observedByContinuation = await continuationSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+    Assert.True(handleCompletedWhenAckSent, "TaskHandle must already be completed when task.ack is sent");
+    Assert.Equal("completed", observedByContinuation.Status);
+    lock (events)
+      Assert.Equal(["result-received", "task.ack"], events);
+  }
+
+  [Fact]
   public async Task Ack_IsNotSentWhenAutoAcknowledgeIsOff()
   {
     var transport = new FakeHubTransport();
@@ -163,6 +212,62 @@ public sealed class AgentHostTests
     Assert.Equal(1, calls);
   }
 
+  [Fact]
+  public async Task ThrowingHandler_RepliesFailedWithoutLeakingStackTrace_AndCallsObserver()
+  {
+    var transport = new FakeHubTransport();
+    var observed = new List<(TaskInvocation Invocation, InvocationResult Result)>();
+    var handlers = new Dictionary<string, Func<TaskInvocation, Task<InvocationResult>>>
+    {
+      ["echo"] = _ => throw new InvalidOperationException("sensitive-internal-secret-detail")
+    };
+    var options = Options(new StubAers(), transport, handlers, false, new MemoryCredentialStore()) with
+    {
+      InvocationObserver = (inv, res) => observed.Add((inv, res))
+    };
+    await using var host = new AgentHost(options);
+    await host.StartAsync();
+
+    await PushInvocation(transport, new { message = "boom" });
+    await TestWait.UntilAsync(() => transport.Of("task.result").Count == 1, "the failed task.result");
+
+    var payload = transport.Of("task.result")[0].GetProperty("payload");
+    Assert.Equal("failed", payload.GetProperty("status").GetString());
+    var error = payload.GetProperty("error");
+    Assert.Equal("INTERNAL_ERROR", error.GetProperty("code").GetString());
+    var message = error.GetProperty("message").GetString() ?? string.Empty;
+    Assert.DoesNotContain("sensitive-internal-secret-detail", message, StringComparison.Ordinal);
+    Assert.DoesNotContain("InvalidOperationException", message, StringComparison.Ordinal);
+    Assert.DoesNotContain("at AERS.", message, StringComparison.Ordinal);
+    var entry = Assert.Single(observed);
+    Assert.Equal("failed", entry.Result.Status);
+    Assert.Equal("INTERNAL_ERROR", entry.Result.Error?.Code);
+  }
+
+  [Fact]
+  public async Task MissingHandlerForCapability_RepliesCapabilityNotFound()
+  {
+    var transport = new FakeHubTransport();
+    await using var connection = CreateConnection(transport);
+    await connection.StartAsync();
+
+    await transport.PushAsync("task.invoke", new
+    {
+      taskId = Guid.NewGuid(),
+      rootTaskId = Guid.NewGuid(),
+      parentTaskId = (Guid?)null,
+      depth = 0,
+      capability = "unregistered_capability",
+      input = new { },
+      policyContext = (object?)null
+    });
+    await TestWait.UntilAsync(() => transport.Of("task.result").Count == 1, "the CAPABILITY_NOT_FOUND task.result");
+
+    var payload = transport.Of("task.result")[0].GetProperty("payload");
+    Assert.Equal("failed", payload.GetProperty("status").GetString());
+    Assert.Equal("CAPABILITY_NOT_FOUND", payload.GetProperty("error").GetProperty("code").GetString());
+  }
+
   [Theory]
   [InlineData(HttpStatusCode.Unauthorized, "credential revoked")]
   [InlineData(HttpStatusCode.NotFound, "agent deregistered")]
@@ -176,7 +281,49 @@ public sealed class AgentHostTests
     await host.Running.WaitAsync(TimeSpan.FromSeconds(5));
 
     Assert.Equal(reason, host.StopReason);
+    Assert.False(transport.IsConnected, "End() must close the hub connection immediately without waiting for StopAsync");
     Assert.DoesNotContain(stub.Requests, request => request.StartsWith("DELETE", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task Heartbeat_TransientErrorsBackOffQuicklyAndResetOnSuccess()
+  {
+    var clock = new TestTimeProvider();
+    var stub = new StubAers { TransientTimeoutCount = 4 };
+    var transport = new FakeHubTransport();
+    var options = Options(stub, transport, EchoHandler(() => { }), false, new MemoryCredentialStore()) with
+    {
+      HeartbeatInterval = TimeSpan.FromSeconds(15),
+      TimeProvider = clock
+    };
+    await using var host = new AgentHost(options);
+    await host.StartAsync();
+
+    // Wait until the initial 15 s delay timer is registered, then drive the backoff sequence deterministically:
+    // 15 s (fail #1) -> 1 s (fail #2) -> 2 s (fail #3) -> 5 s (fail #4) -> 5 s (ok) -> 15 s (next normal interval).
+    await TestWait.UntilAsync(() => clock.RecordedDelays.Count >= 1, "initial 15 s heartbeat timer");
+    clock.Advance(TimeSpan.FromSeconds(15));
+    await TestWait.UntilAsync(() => clock.RecordedDelays.Count >= 2, "1 s backoff timer");
+    clock.Advance(TimeSpan.FromSeconds(1));
+    await TestWait.UntilAsync(() => clock.RecordedDelays.Count >= 3, "2 s backoff timer");
+    clock.Advance(TimeSpan.FromSeconds(2));
+    await TestWait.UntilAsync(() => clock.RecordedDelays.Count >= 4, "5 s backoff timer");
+    clock.Advance(TimeSpan.FromSeconds(5));
+    await TestWait.UntilAsync(() => clock.RecordedDelays.Count >= 5, "capped 5 s backoff timer");
+    clock.Advance(TimeSpan.FromSeconds(5));
+    await TestWait.UntilAsync(() => stub.SuccessfulHeartbeats >= 1 && clock.RecordedDelays.Count >= 6, "reset to 15 s after success");
+
+    Assert.Equal(
+      [
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(1),
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(15)
+      ],
+      clock.RecordedDelays.Take(6).ToArray());
+    Assert.False(host.Running.IsCompleted);
   }
 
   [Fact]

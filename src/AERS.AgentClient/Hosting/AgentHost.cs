@@ -13,6 +13,12 @@ namespace AERS.AgentClient.Hosting;
 public sealed class AgentHost : IAsyncDisposable
 {
   private static readonly TimeSpan DrainPollInterval = TimeSpan.FromMilliseconds(50);
+  internal static readonly TimeSpan[] TransientHeartbeatBackoff =
+  [
+    TimeSpan.FromSeconds(1),
+    TimeSpan.FromSeconds(2),
+    TimeSpan.FromSeconds(5)
+  ];
 
   private readonly AgentHostOptions options;
   private readonly ILogger logger;
@@ -64,9 +70,21 @@ public sealed class AgentHost : IAsyncDisposable
 
     var http = options.HttpClient ?? (ownedHttp = new HttpClient { BaseAddress = options.BaseUrl });
     client = new AersClient(http, new AersClientOptions { BaseUrl = options.BaseUrl });
+    var storeKey = options.AgentKey ?? options.Card.Name;
+    var existingCredential = await options.CredentialStore.LoadAsync(storeKey, cancellationToken);
     var registration = await client.RegisterOrResumeAsync(
       options.Card, options.RegistrationKey, options.CredentialStore, options.AgentKey, cancellationToken);
     agentId = registration.AgentId;
+    var resumed = existingCredential is not null && existingCredential.AgentId == registration.AgentId;
+    EmitLifecycle(new AgentHostEvent(
+      resumed ? AgentHostEventKind.Resumed : AgentHostEventKind.Registered,
+      options.Card.Name,
+      agentId));
+    logger.LogInformation(
+      "[{AgentName}] {Action} id={AgentId}",
+      options.Card.Name,
+      resumed ? "resumed" : "registered",
+      agentId);
 
     var connectionOptions = new AersAgentConnectionOptions
     {
@@ -85,6 +103,8 @@ public sealed class AgentHost : IAsyncDisposable
       connection.RegisterInvocationHandler(capability, invocation => RunHandlerAsync(capability, handler, invocation));
 
     await connection.StartAsync(cancellationToken);
+    EmitLifecycle(new AgentHostEvent(AgentHostEventKind.Connected, options.Card.Name, agentId));
+    logger.LogInformation("[{AgentName}] connected", options.Card.Name);
     heartbeatLoop = Task.Run(() => HeartbeatAsync(heartbeatCancellation.Token), CancellationToken.None);
   }
 
@@ -105,17 +125,7 @@ public sealed class AgentHost : IAsyncDisposable
     while (Volatile.Read(ref activeHandlers) > 0 && timeProvider.GetUtcNow() < drainUntil && !cancellationToken.IsCancellationRequested)
       await Task.Delay(DrainPollInterval, timeProvider, CancellationToken.None);
 
-    if (connection is not null)
-    {
-      try
-      {
-        await connection.StopAsync(CancellationToken.None);
-      }
-      catch (Exception ex) when (ex is not OperationCanceledException)
-      {
-        logger.LogDebug(ex, "The hub connection was already closed.");
-      }
-    }
+    await StopConnectionSafeAsync();
 
     if (options.DeregisterOnStop && client is not null && StopReason == "stopped")
     {
@@ -150,6 +160,7 @@ public sealed class AgentHost : IAsyncDisposable
     if (Volatile.Read(ref stopping) != 0)
       return new InvocationResult("completed", null, null, SuppressReply: true);
 
+    var startedAt = timeProvider.GetTimestamp();
     Interlocked.Increment(ref activeHandlers);
     try
     {
@@ -164,13 +175,22 @@ public sealed class AgentHost : IAsyncDisposable
             errors = violations.Select(v => new { path = v.Path, message = v.Message }).ToArray()
           });
           result = new InvocationResult("failed", null, new TaskError("VALIDATION_ERROR", "Input does not match the capability inputSchema.", details));
-          options.InvocationObserver?.Invoke(invocation, result);
+          ObserveInvocation(invocation, result, timeProvider.GetElapsedTime(startedAt));
           return result;
         }
       }
 
-      result = await handler(invocation);
-      options.InvocationObserver?.Invoke(invocation, result);
+      try
+      {
+        result = await handler(invocation);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        logger.LogWarning(ex, "Handler for capability {Capability} threw an unhandled exception.", capability);
+        result = new InvocationResult("failed", null, new TaskError("INTERNAL_ERROR", "The capability handler failed unexpectedly."));
+      }
+
+      ObserveInvocation(invocation, result, timeProvider.GetElapsedTime(startedAt));
       return result;
     }
     finally
@@ -179,14 +199,45 @@ public sealed class AgentHost : IAsyncDisposable
     }
   }
 
+  private void ObserveInvocation(TaskInvocation invocation, InvocationResult result, TimeSpan elapsed)
+  {
+    options.InvocationObserver?.Invoke(invocation, result);
+    var failed = !string.Equals(result.Status, "completed", StringComparison.Ordinal);
+    var code = failed ? result.Error?.Code ?? "UNKNOWN_ERROR" : null;
+    EmitLifecycle(new AgentHostEvent(
+      failed ? AgentHostEventKind.InvocationFailed : AgentHostEventKind.InvocationCompleted,
+      options.Card.Name,
+      agentId,
+      invocation.TaskId,
+      invocation.Capability,
+      elapsed,
+      code));
+    var shortTaskId = invocation.TaskId.ToString("N")[..8];
+    if (failed)
+      logger.LogInformation(
+        "[{AgentName}] invocation {TaskId} {Capability} -> failed {ErrorCode} in {ElapsedMs} ms",
+        options.Card.Name, shortTaskId, invocation.Capability, code, (long)elapsed.TotalMilliseconds);
+    else
+      logger.LogInformation(
+        "[{AgentName}] invocation {TaskId} {Capability} -> completed in {ElapsedMs} ms",
+        options.Card.Name, shortTaskId, invocation.Capability, (long)elapsed.TotalMilliseconds);
+  }
+
   private async Task HeartbeatAsync(CancellationToken cancellationToken)
   {
+    var consecutiveFailures = 0;
     while (!cancellationToken.IsCancellationRequested)
     {
+      var delay = consecutiveFailures == 0
+        ? options.HeartbeatInterval
+        : NextBackoffDelay(consecutiveFailures);
       try
       {
-        await Task.Delay(options.HeartbeatInterval, timeProvider, cancellationToken);
+        await Task.Delay(delay, timeProvider, cancellationToken);
         await client!.HeartbeatAsync(agentId, cancellationToken);
+        consecutiveFailures = 0;
+        EmitLifecycle(new AgentHostEvent(AgentHostEventKind.HeartbeatOk, options.Card.Name, agentId));
+        logger.LogInformation("[{AgentName}] heartbeat ok", options.Card.Name);
       }
       catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
       {
@@ -194,24 +245,56 @@ public sealed class AgentHost : IAsyncDisposable
       }
       catch (AersApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized)
       {
-        End("credential revoked");
+        await EndAsync("credential revoked");
         return;
       }
       catch (AersApiException ex) when (ex.StatusCode == (int)HttpStatusCode.NotFound)
       {
-        End("agent deregistered");
+        await EndAsync("agent deregistered");
         return;
       }
       catch (Exception ex) when (ex is AersApiException or HttpRequestException or TaskCanceledException or TimeoutException)
       {
-        logger.LogWarning("Heartbeat failed transiently ({ErrorType}); retrying.", ex.GetType().Name);
+        consecutiveFailures++;
+        var nextDelay = NextBackoffDelay(consecutiveFailures);
+        logger.LogWarning(
+          "Heartbeat failed transiently ({ErrorType}); retrying in {DelaySeconds:0.##} s.",
+          ex.GetType().Name,
+          nextDelay.TotalSeconds);
       }
     }
   }
 
-  private void End(string reason)
+  private TimeSpan NextBackoffDelay(int consecutiveFailures)
+  {
+    var index = Math.Clamp(consecutiveFailures - 1, 0, TransientHeartbeatBackoff.Length - 1);
+    var backoff = TransientHeartbeatBackoff[index];
+    return backoff < options.HeartbeatInterval ? backoff : options.HeartbeatInterval;
+  }
+
+  private async Task EndAsync(string reason)
   {
     Interlocked.CompareExchange(ref stopReason, reason, null);
-    running.TrySetResult();
+    if (Interlocked.Exchange(ref stopping, 1) == 0)
+    {
+      await StopConnectionSafeAsync();
+      running.TrySetResult();
+    }
   }
+
+  private async Task StopConnectionSafeAsync()
+  {
+    if (connection is null)
+      return;
+    try
+    {
+      await connection.StopAsync(CancellationToken.None);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+      logger.LogDebug(ex, "The hub connection was already closed.");
+    }
+  }
+
+  private void EmitLifecycle(AgentHostEvent lifecycleEvent) => options.LifecycleObserver?.Invoke(lifecycleEvent);
 }

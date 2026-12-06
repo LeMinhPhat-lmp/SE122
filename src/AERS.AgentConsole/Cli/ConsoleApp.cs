@@ -49,7 +49,7 @@ internal static class ConsoleApp
 
       return arguments.Command switch
       {
-        "run" => await RunCommand.RunAsync(arguments, ConsoleSettings.Resolve(arguments), cancellation.Token),
+        "run" => await RunCommand.RunAsync(arguments, ConsoleSettings.Resolve(arguments), cancellation.Token, output: outWriter),
         "discover" => await DiscoverCommand.RunAsync(arguments, ConsoleSettings.Resolve(arguments), cancellation.Token, output: outWriter),
         "call" => await CallCommand.RunAsync(arguments, ConsoleSettings.Resolve(arguments), cancellation.Token),
         "watch" => await TaskCommands.WatchAsync(arguments, ConsoleSettings.Resolve(arguments), cancellation.Token),

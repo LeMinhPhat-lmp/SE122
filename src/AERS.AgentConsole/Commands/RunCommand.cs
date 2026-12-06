@@ -19,10 +19,26 @@ internal static class RunCommand
 {
   private static readonly JsonSerializerOptions CardJson = new(JsonSerializerDefaults.Web);
 
-  public static async Task<int> RunAsync(ConsoleArguments arguments, ConsoleSettings settings, CancellationToken cancellationToken)
+  public static async Task<int> RunAsync(
+    ConsoleArguments arguments,
+    ConsoleSettings settings,
+    CancellationToken cancellationToken,
+    TextWriter? output = null,
+    HttpClient? httpClient = null,
+    Func<AersAgentConnectionOptions, IHubTransport>? transportFactory = null,
+    ICredentialStore? credentialStore = null,
+    TimeProvider? timeProvider = null)
   {
-    var (options, reference) = BuildOptions(arguments, settings);
-    var loggerFactory = new ConsoleLoggerFactory(arguments.Has("verbose") ? LogLevel.Debug : LogLevel.Information);
+    var writer = output ?? Console.Out;
+    var (options, reference) = BuildOptions(arguments, settings, writer);
+    options = options with
+    {
+      HttpClient = httpClient ?? options.HttpClient,
+      TransportFactory = transportFactory ?? options.TransportFactory,
+      CredentialStore = credentialStore ?? options.CredentialStore,
+      TimeProvider = timeProvider ?? options.TimeProvider
+    };
+    var loggerFactory = new ConsoleLoggerFactory(arguments.Has("verbose") ? LogLevel.Debug : LogLevel.Warning);
     var card = options.Card;
 
     var host = reference is not null
@@ -39,14 +55,17 @@ internal static class RunCommand
       throw new ServerUnreachableException($"The server at {settings.BaseUrl} could not be reached: {ex.Message}", ex);
     }
 
-    Console.WriteLine($"[{card.Name}] running in domain {card.Domain}; press Ctrl+C to stop");
+    writer.WriteLine($"[{card.Name}] running in domain {card.Domain}; press Ctrl+C to stop");
     await Task.WhenAny(host.Running, Task.Delay(Timeout.Infinite, cancellationToken));
     await host.StopAsync();
-    Console.WriteLine($"[{card.Name}] stopped: {host.StopReason}");
+    writer.WriteLine($"[{card.Name}] stopped: {host.StopReason}");
     return host.StopReason == "stopped" ? ExitCodes.Success : ExitCodes.Failed;
   }
 
-  internal static (AgentHostOptions Options, IReferenceAgent? Reference) BuildOptions(ConsoleArguments arguments, ConsoleSettings settings)
+  internal static (AgentHostOptions Options, IReferenceAgent? Reference) BuildOptions(
+    ConsoleArguments arguments,
+    ConsoleSettings settings,
+    TextWriter? output = null)
   {
     arguments.RequireOnly(
       "base-url", "url", "registration-key", "api-key", "name", "domain", "agent-key",
@@ -56,6 +75,7 @@ internal static class RunCommand
     if (arguments.SubArguments.Count != 1)
       throw new ArgumentException($"Usage: run <{string.Join('|', ReferenceAgentCatalog.All.Keys)}|file.json> [--name n] [--domain d] [--agent-key k] [--capability-behavior b] [--verbose]");
 
+    var writer = output ?? Console.Out;
     var source = arguments.SubArguments[0];
     IReferenceAgent? reference = ReferenceAgentCatalog.All.TryGetValue(source, out var create) ? create() : null;
     var card = reference is not null ? reference.Card : ReadCard(source);
@@ -76,10 +96,24 @@ internal static class RunCommand
       HeartbeatInterval = TimeSpan.FromSeconds(arguments.GetDouble("heartbeat", 15)),
       DeregisterOnStop = arguments.Has("deregister-on-stop"),
       DrainSeconds = arguments.GetInt("drain", 10),
-      InvocationObserver = arguments.Has("verbose") ? (invocation, result) => PrintPayloads(card.Name, invocation, result) : null
+      InvocationObserver = arguments.Has("verbose") ? (invocation, result) => PrintPayloads(writer, card.Name, invocation, result) : null,
+      LifecycleObserver = lifecycleEvent => writer.WriteLine(FormatLifecycleEvent(lifecycleEvent))
     };
     return (options, reference);
   }
+
+  internal static string FormatLifecycleEvent(AgentHostEvent lifecycleEvent) => lifecycleEvent.Kind switch
+  {
+    AgentHostEventKind.Registered => $"[{lifecycleEvent.AgentName}] registered id={lifecycleEvent.AgentId:D}",
+    AgentHostEventKind.Resumed => $"[{lifecycleEvent.AgentName}] resumed id={lifecycleEvent.AgentId:D}",
+    AgentHostEventKind.Connected => $"[{lifecycleEvent.AgentName}] connected",
+    AgentHostEventKind.HeartbeatOk => $"[{lifecycleEvent.AgentName}] heartbeat ok",
+    AgentHostEventKind.InvocationCompleted =>
+      $"[{lifecycleEvent.AgentName}] invocation {lifecycleEvent.TaskId!.Value.ToString("N")[..8]} {lifecycleEvent.Capability} -> completed in {(long)lifecycleEvent.Elapsed!.Value.TotalMilliseconds} ms",
+    AgentHostEventKind.InvocationFailed =>
+      $"[{lifecycleEvent.AgentName}] invocation {lifecycleEvent.TaskId!.Value.ToString("N")[..8]} {lifecycleEvent.Capability} -> failed {lifecycleEvent.ErrorCode ?? "UNKNOWN_ERROR"} in {(long)lifecycleEvent.Elapsed!.Value.TotalMilliseconds} ms",
+    _ => $"[{lifecycleEvent.AgentName}] {lifecycleEvent.Kind}"
+  };
 
   private static AgentCardSubmission ReadCard(string path)
   {
@@ -126,9 +160,9 @@ internal static class RunCommand
   }
 
   // Client-side demo output only: the agent prints its own input and output, never a server secret.
-  private static void PrintPayloads(string agent, TaskInvocation invocation, InvocationResult result)
+  private static void PrintPayloads(TextWriter writer, string agent, TaskInvocation invocation, InvocationResult result)
   {
-    Console.WriteLine($"[{agent}] (verbose) input  {invocation.Input.GetRawText()}");
-    Console.WriteLine($"[{agent}] (verbose) output {result.Output?.GetRawText() ?? "null"}{(result.Error is null ? string.Empty : $" error {result.Error.Code}")}");
+    writer.WriteLine($"[{agent}] (verbose) input  {invocation.Input.GetRawText()}");
+    writer.WriteLine($"[{agent}] (verbose) output {result.Output?.GetRawText() ?? "null"}{(result.Error is null ? string.Empty : $" error {result.Error.Code}")}");
   }
 }

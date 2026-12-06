@@ -686,7 +686,7 @@ Phản hồi là `EnvelopeAck` với `accepted = true`, `taskId` và `status` c�
 **Quy tắc phía client.** Một client tương thích phải:
 
 1. xử lý `task.result` idempotent theo `taskId` (bỏ qua bản sao đã xử lý);
-2. gửi `task.ack` **sau khi** mã của caller đã xử lý xong kết quả terminal (không ack khi mới nhận), và chỉ cho Task do chính nó là caller;
+2. gửi `task.ack` **sau khi** kết quả terminal đã được chuyển giao cho caller (không ack khi chưa xử lý), và chỉ cho Task do chính nó là caller. Trong SDK tham chiếu (`AersAgentConnection` với `AutoAcknowledge = true`), kết quả được công bố lên `TaskHandle` (lên lịch các continuation của `handle.Completion`) và gọi đồng bộ `ResultReceived` **trước khi** xếp hàng gửi `task.ack` bất đồng bộ (để không chặn vòng nhận hub); caller cần đảm bảo ack sau nghiệp vụ nặng có thể xử lý trong `ResultReceived` hoặc tắt `AutoAcknowledge`;
 3. coi `task.ack` là idempotent: gửi lại sau reconnect vẫn hợp lệ, không bao giờ chờ phản hồi để tiếp tục;
 4. sau khi nối lại không giả định kết quả đã mất: kết quả chưa ack sẽ đến lại, hoặc đọc bằng `GET /tasks/{taskId}` (mục 7).
 

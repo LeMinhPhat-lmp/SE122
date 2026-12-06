@@ -239,6 +239,73 @@ public sealed class AgentConsoleCliTests
     Assert.Contains("\"agents\"", output.ToString(), StringComparison.Ordinal);
   }
 
+  [Fact]
+  public async Task RunCommand_PrintsLifecycleLinesWithoutLeakingKeys()
+  {
+    using var server = new FakeAersServer();
+    using var http = server.CreateHttpClient();
+    var store = new MemoryCredentialStore();
+    var config = new ConfigurationBuilder().Build();
+    var args = ConsoleArguments.Parse([
+      "run", "company-research",
+      "--base-url", http.BaseAddress!.ToString(),
+      "--registration-key", "super-secret-reg-key-41",
+      "--agent-key", "cr-lifecycle-test",
+      "--heartbeat", "0.08"
+    ]);
+    var settings = ConsoleSettings.Resolve(args, config);
+    using var output = new StringWriter();
+    using var cts = new CancellationTokenSource();
+    var context = server.CreateScenarioContext(http);
+
+    var runTask = RunCommand.RunAsync(
+      args,
+      settings,
+      cts.Token,
+      output: output,
+      httpClient: http,
+      transportFactory: context.TransportFactory,
+      credentialStore: store);
+
+    await TestWait.UntilAsync(() => output.ToString().Contains("heartbeat ok", StringComparison.Ordinal), "heartbeat ok line");
+
+    // Call the hosted agent so RunCommand prints the invocation lifecycle line.
+    var callArgs = ConsoleArguments.Parse([
+      "call",
+      "--base-url", http.BaseAddress.ToString(),
+      "--registration-key", "super-secret-reg-key-41",
+      "--capability", "research_company",
+      "--input", """{"companyName":"Acme"}""",
+      "--wait", "5"
+    ]);
+    using var callOutput = new StringWriter();
+    var callExit = await CallCommand.RunAsync(
+      callArgs,
+      ConsoleSettings.Resolve(callArgs, config),
+      CancellationToken.None,
+      httpClient: http,
+      transportFactory: context.TransportFactory,
+      credentialStore: new MemoryCredentialStore(),
+      output: callOutput);
+    Assert.Equal(ExitCodes.Success, callExit);
+
+    await TestWait.UntilAsync(
+      () => output.ToString().Contains("research_company -> completed in", StringComparison.Ordinal),
+      "invocation completed line");
+
+    cts.Cancel();
+    var runExit = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+    Assert.Equal(ExitCodes.Success, runExit);
+
+    var text = output.ToString();
+    Assert.Contains("[Company Research Agent] registered id=", text, StringComparison.Ordinal);
+    Assert.Contains("[Company Research Agent] connected", text, StringComparison.Ordinal);
+    Assert.Contains("[Company Research Agent] heartbeat ok", text, StringComparison.Ordinal);
+    Assert.Contains("research_company -> completed in", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("super-secret-reg-key-41", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("aers_", text, StringComparison.Ordinal);
+  }
+
   private sealed class StubTaskHandler(Guid parentId, Guid childId) : HttpMessageHandler
   {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

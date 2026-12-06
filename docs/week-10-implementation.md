@@ -98,8 +98,8 @@ dotnet test --filter "FullyQualifiedName~AERS.UnitTests.JobHunt|FullyQualifiedNa
 
 ### What was built
 
-* `src/AERS.AgentClient/Hosting/AgentHost.cs`, `AgentHostOptions.cs`, `InputSchemaValidator.cs`: reusable lifecycle (register-or-resume via `ICredentialStore`, hub connect with auto-reconnect and `WebSocketsOnly` default, local JSON Schema Draft 2020-12 input validation returning `failed`/`VALIDATION_ERROR` before invoking the handler, heartbeat loop surviving transient `TaskCanceledException`/`TimeoutException`/`HttpRequestException` and stopping on 401 `"credential revoked"` or 404 `"agent deregistered"`, graceful drain on stop without deregistering unless `DeregisterOnStop=true`).
-* `AersAgentConnection`: sends `task.ack` automatically (`AutoAcknowledge=true`) **after** `TaskHandle.Completion` resolves; re-acks duplicates after reconnect so redelivery storms stop (closes F5 / D-ACK); implements `GetServerInstanceAsync` (`Whoami`).
+* `src/AERS.AgentClient/Hosting/AgentHost.cs`, `AgentHostOptions.cs`, `InputSchemaValidator.cs`: reusable lifecycle (register-or-resume via `ICredentialStore`, hub connect with auto-reconnect and `WebSocketsOnly` default, structured `LifecycleObserver` events + `ILogger` info logs for `registered`/`resumed`, `connected`, `heartbeat ok`, and `invocation <shortId> <capability> -> completed|failed`, local JSON Schema Draft 2020-12 input validation returning `failed`/`VALIDATION_ERROR` before invoking the handler, unhandled handler exceptions caught and answered `failed`/`INTERNAL_ERROR` with a generic message without leaking stack traces, missing capability handlers answered `failed`/`CAPABILITY_NOT_FOUND`, heartbeat loop retrying transient `TaskCanceledException`/`TimeoutException`/`HttpRequestException` with `1 s → 2 s → 5 s` backoff before resetting to `HeartbeatInterval` on success, stopping and closing the hub connection immediately in `EndAsync` on 401 `"credential revoked"` or 404 `"agent deregistered"`, graceful drain on stop without deregistering unless `DeregisterOnStop=true`).
+* `AersAgentConnection`: publishes terminal `task.result` onto `TaskHandle` (scheduling caller continuations on `handle.Completion`) and invokes `ResultReceived` synchronously **before** queuing `task.ack` asynchronously (`AutoAcknowledge=true`, avoiding receive-loop deadlocks; callers needing post-business-logic ack can handle inside `ResultReceived` or disable `AutoAcknowledge`); re-acks duplicates after reconnect so redelivery storms stop (closes F5 / D-ACK); implements `GetServerInstanceAsync` (`Whoami`).
 * `src/AERS.AgentConsole` (assembly `aers`, unified CLI in `Cli/` and `Commands/`): dispatches `run`, `discover`, `call`, `watch`, `inspect`, `scenario`, `demo recursive`. Configuration order: `appsettings.json` → environment (`AERS__BaseUrl`, `AERS__RegistrationKey`, `AERS__ApiKey`, `AERS__Domain`) → flags (`--base-url`, alias `--url`). Exit codes per A80: 0 success/PASS, 1 task failed or scenario FAIL, 2 usage/config error, 3 server unreachable or auth failure.
 
 ### Command cheat sheet and example outputs
@@ -107,7 +107,11 @@ dotnet test --filter "FullyQualifiedName~AERS.UnitTests.JobHunt|FullyQualifiedNa
 ```bash
 # Host a reference agent (resumes credential in ./.aers-agents/)
 aers run company-research --agent-key cr-manual --base-url http://localhost:8080 --registration-key "$AERS__RegistrationKey"
-# [Company Research] running in domain jobhunt; press Ctrl+C to stop
+# [Company Research Agent] registered id=584bd65e-5040-4823-bd44-9ed32146061c
+# [Company Research Agent] connected
+# [Company Research Agent] running in domain jobhunt; press Ctrl+C to stop
+# [Company Research Agent] heartbeat ok
+# [Company Research Agent] invocation cff77c28 research_company -> completed in 59 ms
 
 # Discover online agents (works with --api-key / AERS__ApiKey alone)
 aers discover --domain jobhunt --online-only --json
@@ -148,10 +152,11 @@ AERS_RUN_INTEGRATION_TESTS=1 dotnet test --filter "FullyQualifiedName~AgentHostI
 
 ### What was built
 
-* `src/AERS.DummyAgent.Core/Scenarios/`: `ScenarioRunner`, `ScenarioCli`, `ScenarioCatalog`, `ScenarioRun`, `AsyncScenarios`, `RecursionScenarios`, `PolicyScenarios`, `JobHuntScenarios`, and `MultiInstanceScenarios`. `RunDry` was removed (decision A81).
+* `src/AERS.DummyAgent.Core/Scenarios/`: `ScenarioRunner`, `ScenarioCli`, `ScenarioCatalog`, `ScenarioRun`, `AsyncScenarios` (named `RedeliveryQuietPeriod` = 1.5 s since `GET /tasks/{id}` does not expose `acknowledged_at`), `RecursionScenarios`, `PolicyScenarios`, `JobHuntScenarios`, `MultiInstanceScenarios`, and `DockerComposeAuditProbe`. `RunDry` was removed (decision A81).
 * Reachable from both `aers scenario <name|list|all|multi>` and `dummy-agent scenario <name|list|all|multi>`.
-* Exit codes: `0` all passed, `1` any scenario failed, `2` usage error or compose/Docker unavailable for a `RequiresCompose=true` scenario (`SKIP`, never `PASS`).
-* `aers scenario all` prints one `PASS`/`FAIL`/`SKIP` line per scenario followed by a formatted summary table.
+* Exit codes: `0` all passed, `1` any scenario failed, `2` usage error, compose/Docker unavailable (`SKIP`), or missing audit probe for `orphan-root` (`UNVERIFIED`, never `PASS`). When the Compose stack is running, `DockerComposeAuditProbe` verifies `orphanSuspect` directly against PostgreSQL `audit_events`.
+* `aers scenario all` prints one `PASS`/`FAIL`/`SKIP`/`UNVERIFIED` line per scenario followed by a formatted summary table; `scripts/evidence/level3-agent-simulation.sh` and `EvidenceReport` (`ScenarioLogParser`) emit and validate all 18 scenario rows individually in `03-agent-simulation-result.md` (Level 3 is `PASS` only when all 18 scenarios + `S9-jobhunt` pass).
+* Unit tests (`ScenarioRunnerTests` with in-memory `FakeAersServer`) cover real PASS and fault-injected FAIL paths for 17 of the 18 single-instance scenarios without Docker (`child-deadline` remains in `[DockerFact] IT_W10_25_ChildDeadline` because of its 3 s wall-clock child delay and server timeout-worker scan clamping).
 
 ### Scenario table (`ScenarioCatalog.All` — 18 scenarios)
 

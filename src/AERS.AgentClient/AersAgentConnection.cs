@@ -191,8 +191,8 @@ public sealed class AersAgentConnection : IAsyncDisposable
     if (completedAt.ContainsKey(taskId))
     {
       logger.LogDebug("Ignoring duplicate result for task {TaskId}.", taskId);
-      QueueAcknowledgement(taskId);
       ResultReceived?.Invoke(taskId, true);
+      QueueAcknowledgement(taskId, handle);
       return;
     }
     var outcome = new TaskOutcome(
@@ -201,18 +201,25 @@ public sealed class AersAgentConnection : IAsyncDisposable
       ParseError(payload));
     if (handle.TryComplete(outcome))
       completedAt[taskId] = timeProvider.GetUtcNow();
-    // The handle is completed before the acknowledgement is queued, so the caller code sees the outcome first.
-    QueueAcknowledgement(taskId);
+    // Publish to TaskHandle (scheduling caller continuations) and notify ResultReceived before queuing task.ack.
     ResultReceived?.Invoke(taskId, false);
+    QueueAcknowledgement(taskId, handle);
     PruneCompleted();
   }
 
-  private void QueueAcknowledgement(Guid taskId)
+  private void QueueAcknowledgement(Guid taskId, TaskHandle? handle = null)
   {
     if (!options.AutoAcknowledge || acknowledged.ContainsKey(taskId) || !acknowledging.TryAdd(taskId, 0))
       return;
     // Never awaited inside the receive loop: waiting for the hub answer there would block the loop that delivers it.
-    _ = Task.Run(() => AcknowledgeAsync(taskId));
+    if (handle is not null && handle.Completion.IsCompleted)
+      _ = handle.Completion.ContinueWith(
+        _ => AcknowledgeAsync(taskId),
+        CancellationToken.None,
+        TaskContinuationOptions.RunContinuationsAsynchronously,
+        TaskScheduler.Default).Unwrap();
+    else
+      _ = Task.Run(() => AcknowledgeAsync(taskId));
   }
 
   private async Task AcknowledgeAsync(Guid taskId)
@@ -270,13 +277,34 @@ public sealed class AersAgentConnection : IAsyncDisposable
     Func<TaskInvocation, Task<InvocationResult>>? handler;
     lock (invocationHandlers)
       invocationHandlers.TryGetValue(invocation.Capability, out handler);
+    InvocationResult result;
     if (handler is null)
+    {
+      result = new InvocationResult(
+        "failed",
+        null,
+        new TaskError("CAPABILITY_NOT_FOUND", $"No handler is registered for capability '{invocation.Capability}'."));
+    }
+    else
+    {
+      try
+      {
+        result = await handler(invocation);
+      }
+      catch (Exception ex) when (ex is not OperationCanceledException)
+      {
+        logger.LogWarning(ex, "Invocation handler for capability {Capability} failed with an unhandled exception.", invocation.Capability);
+        result = new InvocationResult(
+          "failed",
+          null,
+          new TaskError("INTERNAL_ERROR", "The capability handler failed unexpectedly."));
+      }
+    }
+
+    if (result.SuppressReply)
       return;
     try
     {
-      var result = await handler(invocation);
-      if (result.SuppressReply)
-        return;
       var envelope = JsonSerializer.SerializeToElement(new
       {
         messageType = "task.result",
@@ -287,7 +315,7 @@ public sealed class AersAgentConnection : IAsyncDisposable
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Invocation handler failed.");
+      logger.LogWarning(ex, "Could not send task.result for task {TaskId}.", invocation.TaskId);
     }
   }
 

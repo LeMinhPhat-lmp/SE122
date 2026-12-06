@@ -40,4 +40,27 @@ public sealed record AgentHostOptions
 
   /// <summary>Optional client-side observer invoked after each handled invocation (used by verbose console logging).</summary>
   public Action<TaskInvocation, InvocationResult>? InvocationObserver { get; init; }
+
+  /// <summary>Optional lifecycle callback (registered/resumed, connected, heartbeat ok, invocation completed/failed).</summary>
+  public Action<AgentHostEvent>? LifecycleObserver { get; init; }
 }
+
+public enum AgentHostEventKind
+{
+  Registered,
+  Resumed,
+  Connected,
+  HeartbeatOk,
+  InvocationCompleted,
+  InvocationFailed
+}
+
+/// <summary>Structured lifecycle event emitted by <see cref="AgentHost"/>; never carries credentials or keys.</summary>
+public sealed record AgentHostEvent(
+  AgentHostEventKind Kind,
+  string AgentName,
+  Guid AgentId,
+  Guid? TaskId = null,
+  string? Capability = null,
+  TimeSpan? Elapsed = null,
+  string? ErrorCode = null);
