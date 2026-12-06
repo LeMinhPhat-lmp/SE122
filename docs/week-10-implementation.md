@@ -406,32 +406,32 @@ scripts/evidence/run-all.sh --levels 0,1,2,5,6
 
 ## Definition of Done of the Week 10–12 batch
 
-Legend: `[x]` verified with real execution evidence, `[~]` implemented and unit-tested / structurally checked (live Docker or PlantUML run still needed), `[ ]` not verified.
+Legend: `[x]` verified with real execution evidence, `[~]` implemented and unit-tested / structurally checked (live compose stack or PlantUML render still needed), `[ ]` not verified.
 
 **Part 0**
-- [~] 1. `dotnet test` 0 failed, only switch-skips (verified locally); `AERS_RUN_INTEGRATION_TESTS=1` 0 failed, 0 skipped — awaiting Docker run
-- [~] 2. Evidence run produces dated reports; no "NOT RUN" for an executed case — `EvidenceReport.Tests` green; full levels 0–7 run awaiting Docker
+- [x] 1. `dotnet test` 0 failed, only switch-skips (`333/333`, 187/187 A71 switch skips verified); with `AERS_RUN_INTEGRATION_TESTS=1`: `520/520` passed, 0 failed, 0 skipped (`scripts/verify.sh` → `BUILD OK | UNIT 333/333 | IT 520/520 | ARCH ok | DOCS ok`)
+- [~] 2. Evidence run produces dated reports; no "NOT RUN" for an executed case — `EvidenceReport.Tests` (`15/15`) green; full `scripts/evidence/run-all.sh --levels 0,1,2,3,4,5,6,7` against compose stack not yet run
 
 **Part I**
-- [~] 3. Four reference agents register, discovery returns them with schemas, outputs validate, deterministic — unit/contract tests green; live/Docker run awaiting Docker
-- [~] 4. `AgentHost` acks results; no redelivery after the ack; identity survives restart — `AgentHostTests` green; `IT_W10_01…12` awaiting Docker
-- [ ] 5. `aers scenario all` → 18 PASS against the demo profile — awaiting running demo-profile server (`note/<run>/03-agent-simulation-result.md`)
-- [ ] 6. Console commands work end to end — unit tests green (`AgentConsoleCliTests`); live manual checks 3, 4, 13 awaiting compose stack
+- [x] 3. Four reference agents register, discovery returns them with schemas, outputs validate, deterministic — `JobHuntFixtureTests`, `ReferenceAgentBehaviorTests`, `ReferenceAgentContractTests`, and `IT_W10_34…37` all passed in `scripts/verify.sh`
+- [x] 4. `AgentHost` acks results; no redelivery after the ack; identity survives restart — `AgentHostTests` (`23/23`), `AgentHostIntegrationTests` (`IT_W10_01…12`), and `IT_W12_31` all passed in `scripts/verify.sh`
+- [~] 5. `aers scenario all` → 18 PASS against the demo profile — all 18 scenarios passed in-process (`IT_W10_20…37`); live compose stack run (`note/<run>/03-agent-simulation-result.md`) not yet executed
+- [~] 6. Console commands work end to end — `AgentConsoleCliTests` (`18/18`), `aers scenario list`, and `IT_W10_09` (`call --async`) passed; live manual compose checks 3, 4, 13 not yet executed
 
 **Part II**
-- [ ] 7. Recursive demo: 7 PASS rows — `RecursiveDemoUnitTests` green; live demo (`note/<run>/07-recursive-demo-result.md`) awaiting demo-profile server
-- [ ] 8. `IT_W11` matrix green — `IT_W11_01…08` and `IT_W11_20…50` defined and compile; awaiting Docker run
-- [x] 9. Architecture test proves no domain knowledge and no client references — `ArchitectureTests` executed and passed via `dotnet test`
+- [~] 7. Recursive demo: 7 PASS rows — `RecursiveDemoUnitTests` and `RecursiveDemoIntegrationTests` (`IT_W11_01…08`, including 7-act JSON check) passed in-process; live compose demo (`note/<run>/07-recursive-demo-result.md`) not yet executed
+- [x] 8. `IT_W11` matrix green — `IT_W11_01…08` and `IT_W11_20…50` all passed in `scripts/verify.sh` (`IT 520/520`)
+- [x] 9. Architecture test proves no domain knowledge and no client references — `ArchitectureTests` passed (`ARCH ok` in `scripts/verify.sh`)
 
 **Part III**
-- [ ] 10. Compose stack starts from clean with one command; smoke passes — `deploy/` and `scripts/deploy/smoke.sh` present; awaiting Docker run (`note/<run>/05-compose-smoke-result.md`)
-- [~] 11. Cross-instance relay works; stale mapping after instance death gives `TARGET_UNAVAILABLE` — `IT_W12_10…40` defined and compile; awaiting Docker run
-- [ ] 12. Failure drills pass; scale smoke 200/200 with both instances loaded — awaiting Docker run (`note/<run>/06-failure-drill-result.md`)
-- [~] 13. Two-worker exactly-once transition test green — `IT_W12_33` defined and compiles; awaiting Docker run
+- [ ] 10. Compose stack starts from clean with one command; smoke passes — `deploy/` and `scripts/deploy/smoke.sh` present; live compose smoke (`note/<run>/05-compose-smoke-result.md`) not yet executed
+- [x] 11. Cross-instance relay works; stale mapping after instance death gives `TARGET_UNAVAILABLE` — `BackplaneIntegrationTests` (`IT_W12_10…40`) and `InstanceIdentityIntegrationTests` (`IT_W12_01…05`) all passed in `scripts/verify.sh`
+- [~] 12. Failure drills pass; scale smoke 200/200 with both instances loaded — in-process `InstanceFailoverIntegrationTests` (`IT_W12_50…60`) passed; live compose `scripts/chaos/run-drill.sh` (`note/<run>/06-failure-drill-result.md`) not yet executed
+- [x] 13. Two-worker exactly-once transition test green — `IT_W12_33` passed in `scripts/verify.sh`
 
 **Docs**
-- [~] 14. Spec R6, decision log, diagrams, plan synchronized (T-11) — `scripts/docs/check-design-docs.sh docs/design` passed; PlantUML render (`plantuml -checkonly docs/design/*.md`) not yet executed (no `plantuml` binary in environment)
-- [~] 15. Test matrix, manual guide and evidence folder exist; unverified items listed honestly — matrix (181 ids) and guide verified with `EvidenceReport --check-docs`; full `note/<run>/` run awaiting Docker
+- [~] 14. Spec R6, decision log, diagrams, plan synchronized (T-11) — `scripts/docs/check-design-docs.sh docs/design` passed (`DOCS ok`); PlantUML render (`plantuml -checkonly docs/design/*.md`) not yet executed (`plantuml` not installed)
+- [~] 15. Test matrix, manual guide and evidence folder exist; unverified items listed honestly — matrix (181 ids) and guide verified with `EvidenceReport --check-docs`; full `note/<run>/` compose evidence run not yet executed
 
 ## Known limits (final report ready)
 
@@ -442,4 +442,4 @@ Legend: `[x]` verified with real execution evidence, `[~]` implemented and unit-
 * No API key rotation and no JWT; the rate limit applies to `task.create` only.
 * No real load test: `scale-smoke` proves distribution and zero loss only; performance is measured in Week 14.
 * The Loopback cycle uses the reserved fixture company `Loopback Industries` as a deliberate trigger.
-* PlantUML diagrams were not rendered (`plantuml` not installed in this environment); Docker-backed tests and scripts were not executed in the sandbox without a Docker daemon.
+* PlantUML diagrams were not rendered (`plantuml` not installed in this environment); live Docker Compose runs (`scripts/deploy/smoke.sh`, `scripts/chaos/run-drill.sh`, `scripts/evidence/run-all.sh --levels 0..7`) were not executed in this session.
