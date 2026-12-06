@@ -112,7 +112,7 @@ case_T3() {
   working=$(probe ack --url "$BASE_URL" --key "$KEY_A" --task "$(latest_task "$ID_A")")
   ok=$(probe ack --url "$BASE_URL" --key "$KEY_A" --task "$done_task")
   evidence T3 "forbidden/unknown/working/valid outputs captured"
-  if echo "$forbidden" | grep -q TASK_ACCESS_FORBIDDEN && echo "$unknown" | grep -q TASK_NOT_FOUND && echo "$working" | grep -q TASK_STATE_CONFLICT && ! echo "$ok" | grep -q '"error"\|ERROR'; then
+  if echo "$forbidden" | grep -q TASK_ACCESS_FORBIDDEN && echo "$unknown" | grep -q TASK_NOT_FOUND && echo "$working" | grep -q TASK_STATE_CONFLICT && echo "$ok" | grep -q '"accepted":true'; then
     result T3 PASS "TASK_ACCESS_FORBIDDEN, TASK_NOT_FOUND, TASK_STATE_CONFLICT, then a valid ack"
   else result T3 FAIL "unexpected ack outputs"; fi
 }
@@ -154,7 +154,7 @@ case_T8() {
   docker start "$REDIS" >/dev/null; sleep 5
   after=$(call_as A "$ID_B" --wait 5 || true); evidence T8 "after restart: $(echo "$after" | tail -n 2 | tr '\n' ' ')"
   # With Redis down the hub refuses the connection (no mapping can be stored); both outcomes are the documented fail-closed behavior.
-  if { echo "$out" | grep -q 'INTERNAL_ERROR\|CONNECT FAILED'; } && ! echo "$after" | grep -q 'INTERNAL_ERROR\|CONNECT FAILED'; then result T8 PASS "fail-closed during the outage, working after the restart"
+  if { echo "$out" | grep -q 'INTERNAL_ERROR\|CONNECT FAILED\|InternalServerError'; } && ! echo "$after" | grep -q 'INTERNAL_ERROR\|CONNECT FAILED\|InternalServerError'; then result T8 PASS "fail-closed during the outage, working after the restart"
   else result T8 FAIL "unexpected behavior during or after the outage"; fi
 }
 case_T9() {
