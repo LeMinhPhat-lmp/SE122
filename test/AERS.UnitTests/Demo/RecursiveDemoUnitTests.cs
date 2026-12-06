@@ -59,7 +59,7 @@ public sealed class RecursiveDemoUnitTests
     Assert.True(rejected.Rejected);
     Assert.Null(rejected.TaskId);
     Assert.Equal("CYCLE_DETECTED", rejected.ErrorCode);
-    Assert.Contains("x recommend_jobs rejected CYCLE_DETECTED (no task)", DemoRenderer.TreeLines([root]));
+    Assert.Contains(DemoRenderer.TreeLines([root]), line => line.Contains("x recommend_jobs rejected CYCLE_DETECTED (no task)", StringComparison.Ordinal));
   }
 
   [Fact]

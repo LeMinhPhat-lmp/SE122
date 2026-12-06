@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/AERS.AgentConsole/AERS.AgentConsole.csproj" />
     <Project Path="src/AERS.HubProbe/AERS.HubProbe.csproj" />
+    <Project Path="src/AERS.ReferenceAgents/AERS.ReferenceAgents.csproj" />
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/AERS.UnitTests/AERS.UnitTests.csproj" />

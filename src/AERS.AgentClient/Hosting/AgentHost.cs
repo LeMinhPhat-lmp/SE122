@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -16,6 +17,8 @@ public sealed class AgentHost : IAsyncDisposable
   private readonly AgentHostOptions options;
   private readonly ILogger logger;
   private readonly ILoggerFactory? loggerFactory;
+  private readonly TimeProvider timeProvider;
+  private readonly Dictionary<string, InputSchemaValidator> validators = new(StringComparer.Ordinal);
   private readonly TaskCompletionSource running = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly CancellationTokenSource heartbeatCancellation = new();
   private HttpClient? ownedHttp;
@@ -32,7 +35,15 @@ public sealed class AgentHost : IAsyncDisposable
   {
     this.options = options ?? throw new ArgumentNullException(nameof(options));
     this.loggerFactory = loggerFactory;
+    timeProvider = options.TimeProvider ?? TimeProvider.System;
     logger = loggerFactory?.CreateLogger<AgentHost>() ?? NullLogger<AgentHost>.Instance;
+
+    foreach (var capability in options.Card.Capabilities)
+      validators[capability.Name] = new InputSchemaValidator(capability.InputSchema);
+
+    foreach (var capability in options.Handlers.Keys)
+      if (!validators.ContainsKey(capability))
+        throw new ArgumentException($"Handler registered for unknown capability '{capability}'.", nameof(options));
   }
 
   public Guid AgentId => started == 0 ? throw new InvalidOperationException("The host has not been started.") : agentId;
@@ -66,11 +77,12 @@ public sealed class AgentHost : IAsyncDisposable
       http,
       connectionOptions,
       options.TransportFactory?.Invoke(connectionOptions),
+      timeProvider: options.TimeProvider,
       logger: loggerFactory?.CreateLogger<AersAgentConnection>());
 
     // Handlers are registered before the hub starts, so no invocation can arrive without one.
     foreach (var (capability, handler) in options.Handlers)
-      connection.RegisterInvocationHandler(capability, invocation => RunHandlerAsync(handler, invocation));
+      connection.RegisterInvocationHandler(capability, invocation => RunHandlerAsync(capability, handler, invocation));
 
     await connection.StartAsync(cancellationToken);
     heartbeatLoop = Task.Run(() => HeartbeatAsync(heartbeatCancellation.Token), CancellationToken.None);
@@ -89,9 +101,9 @@ public sealed class AgentHost : IAsyncDisposable
     if (heartbeatLoop is not null)
       await heartbeatLoop;
 
-    var drainUntil = DateTimeOffset.UtcNow.AddSeconds(options.DrainSeconds);
-    while (Volatile.Read(ref activeHandlers) > 0 && DateTimeOffset.UtcNow < drainUntil && !cancellationToken.IsCancellationRequested)
-      await Task.Delay(DrainPollInterval, CancellationToken.None);
+    var drainUntil = timeProvider.GetUtcNow().AddSeconds(options.DrainSeconds);
+    while (Volatile.Read(ref activeHandlers) > 0 && timeProvider.GetUtcNow() < drainUntil && !cancellationToken.IsCancellationRequested)
+      await Task.Delay(DrainPollInterval, timeProvider, CancellationToken.None);
 
     if (connection is not null)
     {
@@ -105,7 +117,7 @@ public sealed class AgentHost : IAsyncDisposable
       }
     }
 
-    if (options.DeregisterOnStop && client is not null)
+    if (options.DeregisterOnStop && client is not null && StopReason == "stopped")
     {
       try
       {
@@ -133,7 +145,7 @@ public sealed class AgentHost : IAsyncDisposable
     heartbeatCancellation.Dispose();
   }
 
-  private async Task<InvocationResult> RunHandlerAsync(Func<TaskInvocation, Task<InvocationResult>> handler, TaskInvocation invocation)
+  private async Task<InvocationResult> RunHandlerAsync(string capability, Func<TaskInvocation, Task<InvocationResult>> handler, TaskInvocation invocation)
   {
     if (Volatile.Read(ref stopping) != 0)
       return new InvocationResult("completed", null, null, SuppressReply: true);
@@ -141,7 +153,25 @@ public sealed class AgentHost : IAsyncDisposable
     Interlocked.Increment(ref activeHandlers);
     try
     {
-      return await handler(invocation);
+      InvocationResult result;
+      if (validators.TryGetValue(capability, out var validator))
+      {
+        var violations = validator.Validate(invocation.Input);
+        if (violations.Count > 0)
+        {
+          var details = JsonSerializer.SerializeToElement(new
+          {
+            errors = violations.Select(v => new { path = v.Path, message = v.Message }).ToArray()
+          });
+          result = new InvocationResult("failed", null, new TaskError("VALIDATION_ERROR", "Input does not match the capability inputSchema.", details));
+          options.InvocationObserver?.Invoke(invocation, result);
+          return result;
+        }
+      }
+
+      result = await handler(invocation);
+      options.InvocationObserver?.Invoke(invocation, result);
+      return result;
     }
     finally
     {
@@ -155,7 +185,7 @@ public sealed class AgentHost : IAsyncDisposable
     {
       try
       {
-        await Task.Delay(options.HeartbeatInterval, cancellationToken);
+        await Task.Delay(options.HeartbeatInterval, timeProvider, cancellationToken);
         await client!.HeartbeatAsync(agentId, cancellationToken);
       }
       catch (OperationCanceledException)

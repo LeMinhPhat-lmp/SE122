@@ -51,5 +51,8 @@ internal sealed class TestServerHubTransport : IHubTransport
   public async Task<JsonElement> SendAsync(JsonElement envelope, CancellationToken cancellationToken = default) =>
     (await connection.InvokeAsync<JsonElement>("Send", envelope, cancellationToken)).Clone();
 
+  public Task<T> InvokeAsync<T>(string method, object?[] args, CancellationToken cancellationToken = default) =>
+    connection.InvokeCoreAsync<T>(method, args, cancellationToken);
+
   public ValueTask DisposeAsync() => connection.DisposeAsync();
 }

@@ -53,9 +53,10 @@ internal sealed class FakeHubTransport : IHubTransport
   public Task<JsonElement> SendAsync(JsonElement envelope, CancellationToken cancellationToken = default)
   {
     var copy = envelope.Clone();
+    var response = Respond(copy);
     lock (sent)
       sent.Add(copy);
-    return Task.FromResult(Respond(copy));
+    return Task.FromResult(response);
   }
 
   public Task<T> InvokeAsync<T>(string method, object?[] args, CancellationToken cancellationToken = default)

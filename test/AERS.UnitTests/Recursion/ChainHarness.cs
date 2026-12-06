@@ -225,7 +225,7 @@ internal sealed class ChainHarness : IAsyncDisposable
       case HopKind.Silent:
         return new InvocationResult("completed", null, null, SuppressReply: true);
       case HopKind.Fail:
-        return new InvocationResult("failed", null, new TaskError(
+        return new InvocationResult("failed", null, new AERS.AgentClient.TaskError(
           spec.FailureCode,
           "Configured failure.",
           spec.FailureDetails is null ? null : JsonSerializer.SerializeToElement(spec.FailureDetails, Json)));
@@ -267,7 +267,7 @@ internal sealed class ChainHarness : IAsyncDisposable
 
     var failed = outcomes.FirstOrDefault(outcome => outcome.Status != "completed");
     if (failed is not null)
-      return new InvocationResult("failed", null, failed.Error ?? new TaskError("CHILD_CALL_FAILED", "A child task failed."));
+      return new InvocationResult("failed", null, failed.Error ?? new AERS.AgentClient.TaskError("CHILD_CALL_FAILED", "A child task failed."));
 
     return new InvocationResult(
       "completed",
@@ -287,7 +287,7 @@ internal sealed class ChainHarness : IAsyncDisposable
     catch (AersApiException ex)
     {
       Trace.RecordChildCall(caller, parent.TaskId, call.Capability, target, null, "failed", ex.Code);
-      return new TaskOutcome("failed", null, new TaskError(ex.Code, ex.Message, ex.Details));
+      return new TaskOutcome("failed", null, new AERS.AgentClient.TaskError(ex.Code, ex.Message, ex.Details));
     }
 
     var outcome = await handle.WaitAsync(ChildWait, CancellationToken.None);

@@ -52,7 +52,7 @@ public sealed class DumbRelayIntegrationTests(DiscoveryIntegrationFixture fixtur
     var created = events.Where(audit => audit.EventType == "task.created").ToList();
     Assert.Equal(rows.Count, created.Count);
     Assert.All(created, audit => Assert.Equal(rows.Single(row => row.Id == audit.TaskId).CallerAgentId, audit.AgentId));
-    Assert.Empty(events.Where(audit => audit.EventType == "policy.rejected"));
+    Assert.DoesNotContain(events, audit => audit.EventType == "policy.rejected");
     await h.AssertInvariantsAsync(rows);
   }
 }

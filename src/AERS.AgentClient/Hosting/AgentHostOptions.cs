@@ -3,7 +3,7 @@ using AERS.AgentClient;
 namespace AERS.AgentClient.Hosting;
 
 /// <summary>Everything an <see cref="AgentHost"/> needs to register, connect and serve one agent.</summary>
-public sealed class AgentHostOptions
+public sealed record AgentHostOptions
 {
   public required Uri BaseUrl { get; init; }
 
@@ -34,4 +34,10 @@ public sealed class AgentHostOptions
 
   /// <summary>Optional transport factory (tests pass an in-process transport). Defaults to <see cref="SignalRHubTransport"/>.</summary>
   public Func<AersAgentConnectionOptions, IHubTransport>? TransportFactory { get; init; }
+
+  /// <summary>Optional time source for heartbeats, connection timeouts and drain waits.</summary>
+  public TimeProvider? TimeProvider { get; init; }
+
+  /// <summary>Optional client-side observer invoked after each handled invocation (used by verbose console logging).</summary>
+  public Action<TaskInvocation, InvocationResult>? InvocationObserver { get; init; }
 }

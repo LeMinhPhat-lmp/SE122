@@ -340,7 +340,7 @@ public sealed class JobSearchAgentTests
     var failure = result.Error.Details!.Value;
     Assert.Equal("search_jobs", failure.GetProperty("capability").GetString());
     Assert.Equal(expectedChildCode, failure.GetProperty("childCode").GetString());
-    Assert.Equal(1, mesh.Calls.Count);
+    Assert.Single(mesh.Calls);
   }
 }
 
