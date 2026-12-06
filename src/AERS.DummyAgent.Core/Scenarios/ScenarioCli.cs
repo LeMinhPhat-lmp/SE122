@@ -43,7 +43,7 @@ public static class ScenarioCli
       foreach (var result in results)
         output.WriteLine(Format(result));
       output.WriteLine();
-      output.WriteLine($"{results.Count(item => item.Passed)} of {results.Count} scenarios passed.");
+      WriteSummaryTable(results, output);
       return ExitCode(results);
     }
 
@@ -67,4 +67,20 @@ public static class ScenarioCli
 
   public static string Format(ScenarioResult result) =>
     $"{(result.Passed ? "PASS" : result.Unsupported ? "SKIP" : "FAIL")} {result.Name}: {result.Message}";
+
+  public static void WriteSummaryTable(IReadOnlyList<ScenarioResult> results, TextWriter output)
+  {
+    var passed = results.Count(item => item.Passed);
+    var skipped = results.Count(item => item.Unsupported);
+    var failed = results.Count - passed - skipped;
+    output.WriteLine($"{"Scenario",-20} {"Verdict",-6} Message");
+    output.WriteLine(new string('-', 60));
+    foreach (var result in results)
+    {
+      var verdict = result.Passed ? "PASS" : result.Unsupported ? "SKIP" : "FAIL";
+      output.WriteLine($"{result.Name,-20} {verdict,-6} {result.Message}");
+    }
+    output.WriteLine();
+    output.WriteLine($"{passed} of {results.Count} scenarios passed (failed: {failed}, skipped: {skipped}).");
+  }
 }
