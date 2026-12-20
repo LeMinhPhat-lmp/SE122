@@ -24,16 +24,19 @@ public sealed class AgentCredentialRepository(AersDbContext context) : IAgentCre
     return query.ToListAsync(cancellationToken);
   }
 
-  public Task<AgentCredential?> GetActiveByHashAsync(string apiKeyHash, CancellationToken cancellationToken = default)
+  public async Task<AgentCredentialLookup> LookupByHashAsync(string apiKeyHash, CancellationToken cancellationToken = default)
   {
-    return context.AgentCredentials
+    var credential = await context.AgentCredentials
       .AsNoTracking()
       .Include(credential => credential.Agent)
-      .FirstOrDefaultAsync(
-        credential => credential.ApiKeyHash == apiKeyHash
-          && credential.RevokedAt == null
-          && credential.Agent.DeletedAt == null,
-        cancellationToken);
+      .FirstOrDefaultAsync(credential => credential.ApiKeyHash == apiKeyHash, cancellationToken);
+
+    if (credential is null)
+      return new AgentCredentialLookup(null, false);
+    if (credential.RevokedAt is not null || credential.Agent.DeletedAt is not null)
+      return new AgentCredentialLookup(null, true);
+
+    return new AgentCredentialLookup(credential, false);
   }
 
   public Task<AgentCredential?> GetByIdAsync(Guid entityId, bool trackChanges = false, CancellationToken cancellationToken = default)

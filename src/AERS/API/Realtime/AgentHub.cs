@@ -3,6 +3,7 @@ using Application.Constants;
 using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Runtime;
 using Application.Logging;
 using Application.Options;
@@ -32,6 +33,7 @@ public sealed class AgentHub(
   IOptions<InstanceOptions> instanceOptions,
   DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
+  IAersMetrics metrics,
   ILogger<AgentHub> logger) : Hub
 {
   /// <summary>
@@ -55,13 +57,38 @@ public sealed class AgentHub(
     };
     using var scope = logger.BeginScope(properties);
     var normalizedEnvelope = envelope is null ? null! : envelope with { CorrelationId = correlationId };
-    return await messageService.HandleAsync(normalizedEnvelope, agent, CancellationToken.None);
+    try
+    {
+      var acknowledgement = await messageService.HandleAsync(normalizedEnvelope, agent, CancellationToken.None);
+      var outcome = acknowledgement.Accepted
+        ? "ok"
+        : acknowledgement.Error?.Code == ErrorCodes.RateLimited ? "throttled" : "error";
+      var messageType = envelope is not null && TaskMessageTypes.All.Contains(envelope.MessageType)
+        ? ToMetricMessageType(envelope.MessageType)
+        : null;
+      if (messageType is not null)
+        metrics.TryRecord(meter => meter.RecordHubMessage(messageType, outcome));
+      return acknowledgement;
+    }
+    catch (Exception)
+    {
+      var messageType = envelope is not null && TaskMessageTypes.All.Contains(envelope.MessageType)
+        ? ToMetricMessageType(envelope.MessageType)
+        : null;
+      if (messageType is not null)
+        metrics.TryRecord(meter => meter.RecordHubMessage(messageType, "error"));
+      throw;
+    }
   }
 
   /// <summary>
   /// Diagnostic (contract A88): which AERS instance serves this connection. Not part of the task protocol and without side effects.
   /// </summary>
-  public WhoamiResponse Whoami() => new(instanceOptions.Value.Id, Context.ConnectionId);
+  public WhoamiResponse Whoami()
+  {
+    metrics.TryRecord(meter => meter.RecordHubMessage("whoami", "ok"));
+    return new WhoamiResponse(instanceOptions.Value.Id, Context.ConnectionId);
+  }
 
   public override async Task OnConnectedAsync()
   {
@@ -94,6 +121,7 @@ public sealed class AgentHub(
     }
 
     liveConnections.Add(agentId, Context);
+    metrics.TryRecord(meter => meter.SetHubConnections(liveConnections.Count));
     LogEvents.HubConnected(logger);
 
     try
@@ -144,6 +172,7 @@ public sealed class AgentHub(
         ["InstanceId"] = instanceOptions.Value.Id
       });
       liveConnections.Remove(agentId, Context.ConnectionId);
+      metrics.TryRecord(meter => meter.SetHubConnections(liveConnections.Count));
       LogEvents.HubDisconnected(logger);
 
       try
@@ -166,4 +195,13 @@ public sealed class AgentHub(
 
     await base.OnDisconnectedAsync(exception);
   }
+
+  private static string? ToMetricMessageType(string messageType) => messageType switch
+  {
+    TaskMessageTypes.Create => "create",
+    TaskMessageTypes.Result => "result",
+    TaskMessageTypes.StatusEvent => "status",
+    TaskMessageTypes.Ack => "ack",
+    _ => null
+  };
 }

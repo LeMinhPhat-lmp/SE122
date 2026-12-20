@@ -114,6 +114,7 @@ public static class DependencyInjection
     services.AddSingleton<LiveConnectionTracker>();
     services.AddHostedService<InstanceLivenessWorker>();
     services.AddHostedService<TaskTimeoutWorker>();
+    services.AddHostedService<ActiveTaskGaugeWorker>();
     services.AddHostedService<ConnectionTerminationSubscriber>();
 
     return services;

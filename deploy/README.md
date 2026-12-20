@@ -78,7 +78,9 @@ Every HTTP response carries `X-Aers-Instance` (disable with `Aers__Instance__Exp
 
 ```bash
 curl -s -o /dev/null -D - -H "X-Api-Key: $API_KEY" http://localhost:8080/agents | grep -i x-aers-instance
-curl -s http://localhost:8080/health          # {"status":"healthy","instance":"aers-1"}
+curl -s http://localhost:8080/health          # includes status, instance, and assembly version
+curl -s http://localhost:8080/health/live     # process liveness only
+curl -s http://localhost:8080/health/ready    # dependencies and instance liveness
 ```
 
 Over the hub, the diagnostic method `Whoami()` returns `{ "instanceId": "...", "connectionId": "..." }`; `AersAgentConnection.GetServerInstanceAsync()`

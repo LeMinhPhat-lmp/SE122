@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -15,7 +16,8 @@ public sealed class RegistrationKeyAuthenticationHandler(
   ILoggerFactory logger,
   UrlEncoder encoder,
   IRegistrationKeyValidator registrationKeyValidator,
-  AuthFailureLogLimiter logLimiter) : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter)
+  AuthFailureLogLimiter logLimiter,
+  IAersMetrics metrics) : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter, metrics)
 {
   public const string HeaderName = "X-Registration-Key";
 

@@ -35,6 +35,8 @@ public interface ITaskRepository
   /// <summary>Working tasks that have this agent as target (target_agent_id index). Used when the target did not reconnect (ADR-W7-03).</summary>
   Task<IReadOnlyList<WorkingTaskRef>> ListWorkingByTargetAsync(Guid targetAgentId, int limit, CancellationToken cancellationToken = default);
 
+  Task<IReadOnlyList<ActiveTaskCount>> GetActiveCountsAsync(CancellationToken cancellationToken = default);
+
   /// <summary>
   /// Terminal tasks of this caller with acknowledged_at IS NULL, ordered by (completed_at, id), at most <paramref name="limit"/>
   /// (ADR-W7-02, index ix_tasks_caller_unacknowledged). No tracking.
@@ -56,4 +58,14 @@ public interface ITaskRepository
 
 public sealed record ExpiredTaskRef(Guid Id, AgentTaskStatus Status);
 
-public sealed record WorkingTaskRef(Guid Id, Guid CallerAgentId, DateTimeOffset DeadlineAt);
+public sealed record WorkingTaskRef(
+  Guid Id,
+  Guid CallerAgentId,
+  DateTimeOffset DeadlineAt,
+  Guid RootTaskId,
+  Guid? ParentTaskId,
+  int Depth,
+  DateTimeOffset CreatedAt,
+  Guid TargetAgentId);
+
+public sealed record ActiveTaskCount(AgentTaskStatus Status, long Count);

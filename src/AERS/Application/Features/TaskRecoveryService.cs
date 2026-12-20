@@ -3,6 +3,7 @@ using Application.Constants;
 using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
@@ -27,11 +28,13 @@ public sealed class TaskRecoveryService(
   IMessageRelay messageRelay,
   IOptions<TaskOptions> taskOptions,
   DependencyLogLimiter dependencyLogLimiter,
+  IAersMetrics metrics,
   ILogger<TaskRecoveryService> logger) : ITaskRecoveryService
 {
   public async Task RedeliverAsync(Guid agentId, CancellationToken cancellationToken = default)
   {
     using var agentScope = LogScopes.BeginAgentScope(logger, "CallerAgentId", agentId);
+    var relayAttempted = false;
     try
     {
       var tasks = await unitOfWork.TaskRepository.ListUnacknowledgedTerminalAsync(agentId, taskOptions.Value.RedeliveryBatchSize, cancellationToken);
@@ -47,8 +50,10 @@ public sealed class TaskRecoveryService(
       {
         using var scope = LogScopes.BeginTaskScope(logger, task);
         var envelope = new TaskEnvelope(TaskMessageTypes.Result, null, JsonSerializer.SerializeToElement(task.ToResult(), EnvelopeJson.Options));
+        relayAttempted = true;
         await messageRelay.SendAsync(connection, envelope, cancellationToken);
         LogEvents.TaskRedelivered(logger, 1);
+        metrics.TryRecord(meter => meter.RecordResultRedelivered());
       }
 
     }
@@ -62,6 +67,8 @@ public sealed class TaskRecoveryService(
       // A failed send ends the pass; nothing was deleted, so the next reconnect tries again.
       using var scope = LogScopes.BeginAgentScope(logger, "CallerAgentId", agentId);
       LogEvents.RelayFailed(logger, TaskMessageTypes.Result, ex.GetType().Name);
+      if (relayAttempted)
+        metrics.TryRecord(meter => meter.RecordRelayFailure("redelivery"));
     }
   }
 }

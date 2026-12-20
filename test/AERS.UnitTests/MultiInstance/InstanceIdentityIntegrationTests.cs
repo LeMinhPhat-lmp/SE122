@@ -5,8 +5,8 @@ using Xunit;
 namespace AERS.UnitTests.MultiInstance;
 
 /// <summary>
-/// IT_W12_01 to IT_W12_05 (task T-08, contract A88): the instance identity is visible on /health, on every HTTP response and
-/// over the hub. Two hosts with different fixed ids run over the same PostgreSQL and Redis, as the two compose instances do.
+/// IT_W12_01 to IT_W12_05 (task T-08, contracts A88 and A102): instance identity and version are visible on /health, on every
+/// HTTP response and over the hub. Two hosts with different fixed ids run over the same PostgreSQL and Redis, as compose does.
 /// </summary>
 [Collection("Discovery integration")]
 public sealed class InstanceIdentityIntegrationTests(DiscoveryIntegrationFixture fixture)
@@ -23,7 +23,8 @@ public sealed class InstanceIdentityIntegrationTests(DiscoveryIntegrationFixture
     using var document = JsonDocument.Parse(body);
     Assert.Equal("healthy", document.RootElement.GetProperty("status").GetString());
     Assert.Equal(fixture.Factory.InstanceId, document.RootElement.GetProperty("instance").GetString());
-    Assert.Equal(2, document.RootElement.EnumerateObject().Count());
+    Assert.Equal(3, document.RootElement.EnumerateObject().Count());
+    Assert.False(string.IsNullOrWhiteSpace(document.RootElement.GetProperty("version").GetString()));
   }
 
   [DockerFact]

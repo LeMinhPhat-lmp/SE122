@@ -1,9 +1,11 @@
 using Application.Interfaces.Policies;
 using Application.Interfaces.Repositories;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Runtime;
 using Application.Interfaces.Security;
 using Application.Interfaces.Validation;
 using Infrastructure.Options;
+using Infrastructure.Observability;
 using Infrastructure.Persistences;
 using Infrastructure.Persistences.Repositories;
 using Infrastructure.Runtime;
@@ -54,6 +56,8 @@ public static class DependencyInjection
     services.AddSingleton<IConnectionTerminator, RedisConnectionTerminator>();
     services.AddSingleton<IRevocationSubscriber, RedisRevocationSubscriber>();
     services.AddScoped<IDependencyHealthChecker, DependencyHealthChecker>();
+    services.AddSingleton<IAersMetrics, AersMetrics>();
+    services.AddSingleton<ITaskTracer, TaskTracer>();
 
     services.AddSingleton<IApiKeyService, ApiKeyService>();
     services.AddSingleton<IRegistrationKeyValidator, RegistrationKeyValidator>();

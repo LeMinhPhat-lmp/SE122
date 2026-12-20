@@ -6,16 +6,51 @@ using API.Realtime;
 using Application.Constants;
 using Application.Extensions;
 using Application.Interfaces.Runtime;
+using Application.Interfaces.Observability;
 using Application.Logging;
 using Application.Options;
 using Infrastructure.Extensions;
+using Infrastructure.Observability;
 using Infrastructure.Persistences;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Serilog;
 using Serilog.Events;
 
 var builder = WebApplication.CreateBuilder(args);
+var productVersion = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+var metricsEnabled = builder.Configuration.GetValue("Aers:Observability:Metrics:Enabled", true);
+var metricsPath = builder.Configuration.GetValue<string>("Aers:Observability:Metrics:Path") ?? "/metrics";
+if (string.IsNullOrWhiteSpace(metricsPath) || !metricsPath.StartsWith('/'))
+  throw new InvalidOperationException("Aers:Observability:Metrics:Path must be an absolute path.");
+var otlpEndpoint = builder.Configuration["Aers:Observability:Tracing:OtlpEndpoint"];
+var samplingRatio = builder.Configuration.GetValue("Aers:Observability:Tracing:SamplingRatio", 1.0);
+if (samplingRatio is < 0 or > 1 || double.IsNaN(samplingRatio))
+  throw new InvalidOperationException("Aers:Observability:Tracing:SamplingRatio must be between 0 and 1.");
+
+var openTelemetry = builder.Services.AddOpenTelemetry()
+  .ConfigureResource(resource => resource.AddService("AERS", serviceVersion: productVersion))
+  .WithMetrics(metrics =>
+  {
+    metrics.AddMeter(AersMetrics.MeterName)
+      .AddAspNetCoreInstrumentation()
+      .AddRuntimeInstrumentation()
+      .AddView("aers.task.lifetime", new ExplicitBucketHistogramConfiguration { Boundaries = AersMetrics.DurationBuckets.ToArray() })
+      .AddView("aers.task.dispatch.duration", new ExplicitBucketHistogramConfiguration { Boundaries = AersMetrics.DurationBuckets.ToArray() })
+      .AddView("aers.task.depth", new ExplicitBucketHistogramConfiguration { Boundaries = AersMetrics.DepthBuckets.ToArray() });
+    if (metricsEnabled)
+      metrics.AddPrometheusExporter();
+  });
+if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+{
+  openTelemetry.WithTracing(tracing => tracing
+    .AddSource(TaskTracer.ActivitySourceName)
+    .SetSampler(new TraceIdRatioBasedSampler(samplingRatio))
+    .AddOtlpExporter(options => options.Endpoint = new Uri(otlpEndpoint, UriKind.Absolute)));
+}
 
 // Decision A10: there is no default "open door". Outside Development the app refuses to start without a registration key.
 var registrationKeys = builder.Configuration.GetSection(AuthOptions.SectionName + ":RegistrationKeys").Get<string[]>() ?? [];
@@ -119,6 +154,8 @@ if (app.Environment.IsDevelopment())
   app.MapOpenApi();
 }
 
+app.UseMiddleware<MetricsEndpointAccessMiddleware>(metricsEnabled, metricsPath);
+
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
@@ -126,15 +163,19 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<AgentHub>("/hubs/agent");
+if (metricsEnabled)
+  app.MapPrometheusScrapingEndpoint(metricsPath);
 
 var applicationLifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
 var startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
 applicationLifetime.ApplicationStarted.Register(() =>
 {
+  app.Services.GetRequiredService<IAersMetrics>().TryRecord(metrics => metrics.SetInstanceUp(1));
   LogEvents.InstanceStarted(startupLogger);
 });
 applicationLifetime.ApplicationStopping.Register(() =>
 {
+  app.Services.GetRequiredService<IAersMetrics>().TryRecord(metrics => metrics.SetInstanceUp(0));
   LogEvents.InstanceStopping(startupLogger);
 });
 

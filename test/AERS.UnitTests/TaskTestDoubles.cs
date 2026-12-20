@@ -4,6 +4,7 @@ using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Interfaces;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Policies;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
@@ -171,8 +172,23 @@ internal sealed class InMemoryTaskRepository : ITaskRepository
     Task.FromResult<IReadOnlyList<WorkingTaskRef>>(Tasks.Values
       .Where(task => task.TargetAgentId == targetAgentId && task.Status == AgentTaskStatus.Working)
       .OrderBy(task => task.CreatedAt).ThenBy(task => task.Id)
-      .Select(task => new WorkingTaskRef(task.Id, task.CallerAgentId, task.DeadlineAt))
+      .Select(task => new WorkingTaskRef(
+        task.Id,
+        task.CallerAgentId,
+        task.DeadlineAt,
+        task.RootTaskId,
+        task.ParentTaskId,
+        task.Depth,
+        task.CreatedAt,
+        task.TargetAgentId))
       .Take(limit).ToList());
+
+  public Task<IReadOnlyList<ActiveTaskCount>> GetActiveCountsAsync(CancellationToken cancellationToken = default) =>
+    Task.FromResult<IReadOnlyList<ActiveTaskCount>>(Tasks.Values
+      .Where(task => task.Status is AgentTaskStatus.Submitted or AgentTaskStatus.Working)
+      .GroupBy(task => task.Status)
+      .Select(group => new ActiveTaskCount(group.Key, group.LongCount()))
+      .ToList());
 
   public Task<IReadOnlyList<AgentTask>> ListUnacknowledgedTerminalAsync(Guid callerAgentId, int limit, CancellationToken cancellationToken = default) =>
     Task.FromResult<IReadOnlyList<AgentTask>>(Tasks.Values
@@ -209,7 +225,7 @@ internal sealed class InMemoryCredentialRepository : IAgentCredentialRepository
   public Task<List<AgentCredential>> ListByAgentIdAsync(Guid agentId, bool trackChanges = false, CancellationToken cancellationToken = default) =>
     Task.FromResult(new List<AgentCredential>());
 
-  public Task<AgentCredential?> GetActiveByHashAsync(string apiKeyHash, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+  public Task<AgentCredentialLookup> LookupByHashAsync(string apiKeyHash, CancellationToken cancellationToken = default) => throw new NotSupportedException();
   public Task<AgentCredential?> GetByIdAsync(Guid entityId, bool trackChanges = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
   public Task<List<AgentCredential>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
   public Task AddAsync(AgentCredential entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -415,7 +431,7 @@ internal sealed class TaskFixture
   public TaskOptions TaskSettings { get; } = new();
   public TaskService Service { get; }
 
-  public TaskFixture()
+  public TaskFixture(IAersMetrics? metrics = null, ITaskTracer? tracer = null)
   {
     UnitOfWork = new InMemoryUnitOfWork(Agents, Tasks, Audit, new InMemoryCredentialRepository());
     State.StoredStatusOf = id => Tasks.Tasks.GetValueOrDefault(id)?.Status;
@@ -432,6 +448,8 @@ internal sealed class TaskFixture
       Microsoft.Extensions.Options.Options.Create(new InstanceOptions { Id = "test-1" }),
       new DependencyLogLimiter(Time),
       Time,
+      metrics ?? new NullAersMetrics(),
+      tracer ?? new NullTaskTracer(),
       Log);
   }
 

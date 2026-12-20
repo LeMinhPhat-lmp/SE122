@@ -3,6 +3,7 @@ using API.Extensions;
 using Application.Constants;
 using Application.DTOs.Result.Enums;
 using Application.DTOs.Result.Responses;
+using Application.Interfaces.Observability;
 using Application.Logging;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -17,10 +18,12 @@ public abstract class AgentAuthenticationHandlerBase(
   IOptionsMonitor<AuthenticationSchemeOptions> options,
   ILoggerFactory logger,
   UrlEncoder encoder,
-  AuthFailureLogLimiter logLimiter) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+  AuthFailureLogLimiter logLimiter,
+  IAersMetrics metrics) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
   public const string Missing = "missing";
   public const string Malformed = "malformed";
+  public const string Revoked = "revoked";
   public const string UnknownOrRevoked = "unknown_or_revoked";
 
   /// <summary>
@@ -29,6 +32,17 @@ public abstract class AgentAuthenticationHandlerBase(
   /// </summary>
   protected void LogFailure(string failureClass)
   {
+    var scheme = Context.Request.Path.StartsWithSegments("/hubs")
+      ? "hub"
+      : Scheme.Name == AuthSchemes.RegistrationKey ? "registration_key" : "api_key";
+    var reason = failureClass switch
+    {
+      Missing => "missing",
+      Revoked => "revoked",
+      _ => "invalid"
+    };
+    metrics.TryRecord(meter => meter.RecordAuthenticationFailure(scheme, reason));
+
     var remoteAddress = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     if (!logLimiter.ShouldLog(remoteAddress, failureClass))
       return;

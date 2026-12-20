@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using Infrastructure.Observability;
 using Xunit;
 
 namespace AERS.UnitTests.Architecture;
@@ -126,6 +127,23 @@ public sealed class ArchitectureTests
     Assert.True(IsAllowed("docs/archive/week-07-demo.md"));
     Assert.False(IsAllowed("Policies/TaskPolicyEvaluator.cs"));
     Assert.False(IsAllowed("API.http"));
+  }
+
+  [Fact]
+  public void ObservabilityNamesAndDimensions_AvoidDomainAndHighCardinalityFields()
+  {
+    var labelsAndNames = AersMetricCatalog.Descriptors
+      .SelectMany(descriptor => new[] { descriptor.Name }.Concat(descriptor.Labels))
+      .Concat(TaskTracer.SpanNames)
+      .Concat(TaskTracer.TagNames);
+    var forbiddenWords = new[] { "domain", "capability", "input" };
+    var forbiddenLabels = new[] { "agentId", "taskId", "capability", "domain", "input" };
+
+    foreach (var value in labelsAndNames)
+    {
+      Assert.False(forbiddenWords.Any(word => value.Contains(word, StringComparison.OrdinalIgnoreCase)), value);
+      Assert.False(forbiddenLabels.Any(label => string.Equals(value, label, StringComparison.OrdinalIgnoreCase)), value);
+    }
   }
 
   private static IEnumerable<Assembly> ServerAssemblies() =>

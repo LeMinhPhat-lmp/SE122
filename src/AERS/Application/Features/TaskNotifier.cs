@@ -3,6 +3,7 @@ using Application.Constants;
 using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Interfaces.Realtime;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Runtime;
 using Application.Logging;
 using Application.Tasks;
@@ -19,6 +20,7 @@ public sealed class TaskNotifier(
   IConnectionRegistry connectionRegistry,
   IMessageRelay messageRelay,
   DependencyLogLimiter dependencyLogLimiter,
+  IAersMetrics metrics,
   ILogger<TaskNotifier> logger) : ITaskNotifier
 {
   public Task NotifyResultAsync(Guid callerAgentId, TaskResult result, CancellationToken cancellationToken = default) =>
@@ -48,6 +50,7 @@ public sealed class TaskNotifier(
     if (Guid.TryParse(taskId, out var taskGuid))
       properties["TaskId"] = taskGuid;
     using var scope = logger.BeginScope(properties);
+    var relayAttempted = false;
 
     try
     {
@@ -55,6 +58,7 @@ public sealed class TaskNotifier(
       if (connection is null)
         return;
 
+      relayAttempted = true;
       await messageRelay.SendAsync(connection, envelope, cancellationToken);
     }
     catch (StateStoreUnavailableException ex)
@@ -65,6 +69,8 @@ public sealed class TaskNotifier(
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       LogEvents.RelayFailed(logger, envelope.MessageType, ex.GetType().Name);
+      if (relayAttempted)
+        metrics.TryRecord(meter => meter.RecordRelayFailure(envelope.MessageType == TaskMessageTypes.Result ? "result" : "status"));
     }
   }
 }

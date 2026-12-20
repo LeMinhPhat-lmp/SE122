@@ -9,6 +9,7 @@ using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Extensions;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Policies;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
@@ -40,6 +41,8 @@ public sealed class TaskService(
   IOptions<InstanceOptions> instanceOptions,
   DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
+  IAersMetrics metrics,
+  ITaskTracer taskTracer,
   ILogger<TaskService> logger) : ITaskService
 {
   // Same pattern as registration (spec section 1.2.1); \z instead of $ so a trailing newline is not accepted.
@@ -54,6 +57,7 @@ public sealed class TaskService(
 
   public async Task<Result<AgentTask>> CreateAsync(CreateTaskRequest request, AuthenticatedAgentContext caller, CancellationToken cancellationToken = default)
   {
+    var createStartedAt = timeProvider.GetUtcNow();
     // Order (A53, ADR-W8-01): authenticate, shape (400), caller active, rate limit, target exists, parent rules, scope policy,
     // depth, cycle, create. Every rejection from the rate limit onward is audited as policy.rejected and creates no Task (A20).
     if (caller.AgentId is not { } callerId)
@@ -109,6 +113,7 @@ public sealed class TaskService(
 
     if (!decision.Allowed)
     {
+      metrics.TryRecord(meter => meter.RecordThrottleRejection("rate_limit"));
       var limitDetails = JsonSerializer.SerializeToElement(
         new { limit = decision.Limit, remaining = 0, resetAt = decision.ResetAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) },
         EnvelopeJson.Options);
@@ -194,6 +199,9 @@ public sealed class TaskService(
     await unitOfWork.AuditEventRepository.AddAsync(AuditEvent.Create(AuditEventTypes.TaskCreated, now, callerId, taskId, details), cancellationToken);
     await unitOfWork.SaveChangesAsync(cancellationToken);
 
+    var traceContext = ToTraceContext(task);
+    metrics.TryRecord(meter => meter.RecordTaskCreated(task.Depth));
+    taskTracer.TryRecord(tracer => tracer.RecordCreate(traceContext, createStartedAt, timeProvider.GetUtcNow()));
     using var taskScope = LogScopes.BeginTaskScope(logger, task);
     LogEvents.TaskCreated(logger);
     await WriteRuntimeStateAsync(taskId, AgentTaskStatus.Submitted, now, deadlineAt, null, cancellationToken);
@@ -206,6 +214,22 @@ public sealed class TaskService(
   // ---------------------------------------------------------------------------------------------------------------
 
   public async Task<Result<TaskDispatchOutcome>> DispatchAsync(AgentTask task, CancellationToken cancellationToken = default)
+  {
+    var startedAt = timeProvider.GetUtcNow();
+    try
+    {
+      return await DispatchCoreAsync(task, cancellationToken);
+    }
+    finally
+    {
+      var endedAt = timeProvider.GetUtcNow();
+      var traceContext = ToTraceContext(task);
+      metrics.TryRecord(meter => meter.RecordTaskDispatch((endedAt - startedAt).TotalSeconds));
+      taskTracer.TryRecord(tracer => tracer.RecordDispatch(traceContext, startedAt, endedAt));
+    }
+  }
+
+  private async Task<Result<TaskDispatchOutcome>> DispatchCoreAsync(AgentTask task, CancellationToken cancellationToken)
   {
     using var taskScope = LogScopes.BeginTaskScope(logger, task);
     // A registry outage means the target cannot be reached; leaving the task submitted forever would be worse than failing it.
@@ -242,6 +266,7 @@ public sealed class TaskService(
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       LogEvents.RelayFailed(logger, TaskMessageTypes.Invoke, ex.GetType().Name);
+      metrics.TryRecord(meter => meter.RecordRelayFailure("invoke"));
       return await FailWithTargetUnavailableAsync(task, AgentTaskStatus.Working, cancellationToken);
     }
 
@@ -287,8 +312,15 @@ public sealed class TaskService(
       await WarnOnOutputViolationsAsync(task, output!.Value, cancellationToken);
 
     // Two concurrent results for the same task: the compare-and-set lets exactly one win (decision A39).
+    var resultStartedAt = timeProvider.GetUtcNow();
     if (!await TransitionAsync(taskId, AgentTaskStatus.Working, next, timeProvider.GetUtcNow(), output, error, task.DeadlineAt, null, task, cancellationToken))
       return Result<TaskResultOutcome>.Failure(ResultStatus.Conflict, ErrorCodes.TaskStateConflict, "The task is not in the working state.");
+    taskTracer.TryRecord(tracer => tracer.RecordResult(
+      ToTraceContext(task),
+      next.ToWire(),
+      error?.Code,
+      resultStartedAt,
+      timeProvider.GetUtcNow()));
 
     var forwarded = new TaskResult(taskId.ToString(), next.ToWire(), output, error?.ToPayload());
     return Result<TaskResultOutcome>.Success(new TaskResultOutcome(taskId, next, task.CallerAgentId, forwarded));
@@ -400,7 +432,26 @@ public sealed class TaskService(
     foreach (var item in working)
     {
       // A result that arrived first wins the compare-and-set; this task is then simply skipped.
-      if (!await TransitionAsync(item.Id, AgentTaskStatus.Working, AgentTaskStatus.Failed, timeProvider.GetUtcNow(), null, error, item.DeadlineAt, null, null, cancellationToken))
+      var traceContext = new TaskTraceContext(
+        item.Id,
+        item.RootTaskId,
+        item.ParentTaskId,
+        item.Depth,
+        item.CreatedAt,
+        item.CallerAgentId,
+        item.TargetAgentId);
+      if (!await TransitionAsync(
+        item.Id,
+        AgentTaskStatus.Working,
+        AgentTaskStatus.Failed,
+        timeProvider.GetUtcNow(),
+        null,
+        error,
+        item.DeadlineAt,
+        null,
+        null,
+        cancellationToken,
+        traceContext))
         continue;
 
       var result = new TaskResult(item.Id.ToString(), AgentTaskStatus.Failed.ToWire(), null, error.ToPayload());
@@ -428,7 +479,8 @@ public sealed class TaskService(
     DateTimeOffset deadlineAt,
     string? connectionId,
     AgentTask? taskContext,
-    CancellationToken cancellationToken)
+    CancellationToken cancellationToken,
+    TaskTraceContext? traceContext = null)
   {
     if (!expected.CanTransitionTo(next))
       throw new InvalidOperationException($"The transition {expected} to {next} is not part of the task lifecycle.");
@@ -446,6 +498,17 @@ public sealed class TaskService(
     await unitOfWork.AuditEventRepository.AddAsync(AuditEvent.Create(AuditEventTypes.TaskStatusChanged, now, null, taskId, details), cancellationToken);
     await unitOfWork.SaveChangesAsync(cancellationToken);
     await transaction.CommitTransactionAsync(cancellationToken);
+
+    if (next.IsTerminal())
+    {
+      var completedTask = traceContext ?? (taskContext is null ? null : ToTraceContext(taskContext));
+      var status = next.ToWire();
+      var errorCode = error?.Code;
+      var lifetimeSeconds = completedTask is null ? 0 : (now - completedTask.CreatedAt).TotalSeconds;
+      metrics.TryRecord(meter => meter.RecordTaskTerminal(status, errorCode, lifetimeSeconds));
+      if (completedTask is not null)
+        taskTracer.TryRecord(tracer => tracer.RecordLifetime(completedTask, status, errorCode, now));
+    }
 
     using var taskScope = taskContext is null
       ? LogScopes.BeginTaskScope(logger, taskId)
@@ -509,6 +572,9 @@ public sealed class TaskService(
     return Result<TaskDispatchOutcome>.Success(new TaskDispatchOutcome(task.Id, AgentTaskStatus.Failed, payload, task.CallerAgentId, result));
   }
 
+  private static TaskTraceContext ToTraceContext(AgentTask task) =>
+    new(task.Id, task.RootTaskId, task.ParentTaskId, task.Depth, task.CreatedAt, task.CallerAgentId, task.TargetAgentId);
+
   // A compare-and-set lost: someone else changed the task. Report what is stored and push nothing.
   private async Task<Result<TaskDispatchOutcome>> CurrentOutcomeAsync(Guid taskId, CancellationToken cancellationToken)
   {
@@ -528,7 +594,11 @@ public sealed class TaskService(
       ["ErrorCode"] = failure.ErrorCode
     });
     if (failure.ErrorCode != ErrorCodes.InternalError)
+    {
       LogEvents.PolicyRejected(logger, failure.ErrorCode ?? "UNKNOWN");
+      if (failure.ErrorCode is not null)
+        metrics.TryRecord(meter => meter.RecordPolicyRejection(failure.ErrorCode));
+    }
     try
     {
       var details = JsonSerializer.SerializeToElement(new { errorCode = failure.ErrorCode }, EnvelopeJson.Options);

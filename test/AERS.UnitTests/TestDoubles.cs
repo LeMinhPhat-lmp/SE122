@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Application.DTOs.Agent.Requests;
 using Application.Interfaces;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Policies;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
@@ -140,5 +141,6 @@ internal static class TestData
       new NoopConnectionTerminator(),
       new DependencyLogLimiter(TimeProvider.System),
       TimeProvider.System,
+      new NullAersMetrics(),
       NullLogger<AgentRegistryService>.Instance);
 }

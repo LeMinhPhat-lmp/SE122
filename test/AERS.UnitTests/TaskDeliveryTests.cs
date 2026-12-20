@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Application.Constants;
 using Application.DTOs.Tasks;
+using Application.Interfaces.Observability;
 using Application.Logging;
 using Application.Models;
 using Application.Options;
@@ -22,7 +23,7 @@ public sealed class TaskDeliveryTests
     var connections = new FakeConnectionRegistry();
     var relay = new FakeMessageRelay();
     var log = new CapturingLogger<TaskNotifier>();
-    return (new TaskNotifier(connections, relay, new DependencyLogLimiter(TimeProvider.System), log), connections, relay, log);
+    return (new TaskNotifier(connections, relay, new DependencyLogLimiter(TimeProvider.System), new NullAersMetrics(), log), connections, relay, log);
   }
 
   [Fact]
@@ -93,6 +94,7 @@ public sealed class TaskDeliveryTests
       f.UnitOfWork, f.Connections, relay,
       Microsoft.Extensions.Options.Options.Create(new TaskOptions { RedeliveryBatchSize = batch }),
       new DependencyLogLimiter(f.Time),
+      new NullAersMetrics(),
       new CapturingLogger<TaskRecoveryService>());
     await Task.CompletedTask;
     return (service, f, relay, caller, target);
@@ -164,6 +166,7 @@ public sealed class TaskDeliveryTests
       relay,
       Microsoft.Extensions.Options.Options.Create(new TaskOptions()),
       new DependencyLogLimiter(f.Time),
+      new NullAersMetrics(),
       log);
     var task = await f.CreateAsync(caller, target);
     task.Status = AgentTaskStatus.Completed;

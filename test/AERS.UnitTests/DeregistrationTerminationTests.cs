@@ -1,4 +1,5 @@
 using Application.DTOs.Agent.Requests;
+using Application.Interfaces.Observability;
 using Application.Logging;
 using Application.Options;
 using Application.Services;
@@ -30,6 +31,7 @@ public sealed class DeregistrationTerminationTests
       terminator,
       new DependencyLogLimiter(TimeProvider.System),
       TimeProvider.System,
+      new NullAersMetrics(),
       NullLogger<AgentRegistryService>.Instance);
 
     var result = await service.DeregisterAsync(agent.Id, TestData.AgentCaller(agent.Id, "jobhunt"));
@@ -53,6 +55,7 @@ public sealed class DeregistrationTerminationTests
       Microsoft.Extensions.Options.Options.Create(new AersPolicyOptions()),
       Microsoft.Extensions.Options.Options.Create(new DiscoveryOptions()),
       new FakeDomainAccessPolicy((caller, target) => caller == target), terminator, new DependencyLogLimiter(TimeProvider.System), TimeProvider.System,
+      new NullAersMetrics(),
       NullLogger<AgentRegistryService>.Instance);
 
     var result = await service.DeregisterAsync(agent.Id, TestData.AgentCaller(Guid.NewGuid(), "jobhunt"));

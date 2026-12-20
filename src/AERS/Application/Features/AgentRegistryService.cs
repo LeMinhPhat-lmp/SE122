@@ -7,6 +7,7 @@ using Application.Discovery;
 using Application.Exceptions;
 using Application.Extensions;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Policies;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
@@ -35,6 +36,7 @@ public sealed class AgentRegistryService(
   IConnectionTerminator connectionTerminator,
   DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
+  IAersMetrics metrics,
   ILogger<AgentRegistryService> logger) : IAgentRegistryService
 {
   // An agent counts as online while its presence key lives, i.e. for the offline threshold after the last heartbeat.
@@ -73,6 +75,7 @@ public sealed class AgentRegistryService(
 
     using var scope = LogScopes.BeginAgentScope(logger, "TargetAgentId", agentId);
     LogEvents.AgentRegistered(logger);
+    metrics.TryRecord(meter => meter.RecordAgentRegistered());
 
     // The database has already committed and the apiKey is only ever returned once, so a state store outage must
     // not fail the registration (decision A5). Only this layer knows that, hence the local catch.
@@ -127,6 +130,7 @@ public sealed class AgentRegistryService(
 
     using var scope = LogScopes.BeginAgentScope(logger, "TargetAgentId", agentId);
     LogEvents.AgentDeregistered(logger);
+    metrics.TryRecord(meter => meter.RecordAgentDeregistered());
 
     // Same reasoning as in RegisterAsync: the database change is already committed.
     try
