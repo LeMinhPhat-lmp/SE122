@@ -9,6 +9,7 @@ using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
 using Application.Interfaces.Validation;
+using Application.Logging;
 using Application.Models;
 using Application.Options;
 using Application.Policies;
@@ -32,17 +33,54 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 
 internal sealed class CapturingLogger<T> : ILogger<T>
 {
-  public List<(LogLevel Level, string Message)> Entries { get; } = [];
+  private readonly AsyncLocal<Scope?> currentScope = new();
 
-  public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+  public List<CapturedLogEntry> Entries { get; } = [];
+
+  public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+  {
+    var previous = currentScope.Value;
+    currentScope.Value = new Scope(ToProperties(state), previous);
+    return new ScopeHandle(currentScope, previous);
+  }
 
   public bool IsEnabled(LogLevel logLevel) => true;
 
-  public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-    Entries.Add((logLevel, formatter(state, exception)));
+  public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+  {
+    var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
+    var scopes = new Stack<Scope>();
+    for (var scope = currentScope.Value; scope is not null; scope = scope.Parent)
+      scopes.Push(scope);
+    foreach (var scope in scopes)
+      foreach (var (key, value) in scope.Properties)
+        properties[key] = value;
+    foreach (var (key, value) in ToProperties(state))
+      properties[key] = value;
+
+    Entries.Add(new CapturedLogEntry(logLevel, eventId, formatter(state, exception), properties));
+  }
 
   public IEnumerable<string> Warnings => Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message);
+
+  private static Dictionary<string, object?> ToProperties(object? state) =>
+    state is IEnumerable<KeyValuePair<string, object?>> pairs
+      ? pairs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+      : new Dictionary<string, object?>(StringComparer.Ordinal);
+
+  private sealed record Scope(Dictionary<string, object?> Properties, Scope? Parent);
+
+  private sealed class ScopeHandle(AsyncLocal<Scope?> current, Scope? previous) : IDisposable
+  {
+    public void Dispose() => current.Value = previous;
+  }
 }
+
+internal sealed record CapturedLogEntry(
+  LogLevel Level,
+  EventId EventId,
+  string Message,
+  IReadOnlyDictionary<string, object?> Properties);
 
 internal sealed class InMemoryAgentRepository : IAgentRepository
 {
@@ -392,6 +430,7 @@ internal sealed class TaskFixture
       Microsoft.Extensions.Options.Options.Create(TaskSettings),
       Microsoft.Extensions.Options.Options.Create(Policy),
       Microsoft.Extensions.Options.Options.Create(new InstanceOptions { Id = "test-1" }),
+      new DependencyLogLimiter(Time),
       Time,
       Log);
   }

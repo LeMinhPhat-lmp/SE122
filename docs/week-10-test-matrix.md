@@ -23,6 +23,7 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | `IT_W11_01…08` | Recursive demo acts 1, 2, 3, 4, 5a, 5b, 5c and JSON report (A82, A83) | `Demo/RecursiveDemoIntegrationTests.cs` (task T-06) | same, `~RecursiveDemoIntegrationTests` |
 | `IT_W11_20…50` | Recursive chains, dumb relay (A84, A85, D11-01) | `Recursion/` (task T-07) | same, `~IT_W11`; architecture tests run without Docker |
 | `IT_W12_*` | Instance identity, backplane, liveness, failover (A86…A94) | `MultiInstance/` | same, `~MultiInstance` |
+| `IT_W13_*` | Structured logging, safe fields, correlation, levels, catalog (A97, A98, A98b) | `StructuredLoggingTests.cs`, `SecurityIntegrationTests.cs` | same, `~W13` |
 | Unit | Everything else (no Docker) | `test/AERS.UnitTests`, `tools/EvidenceReport.Tests` | `dotnet test` |
 
 ## Scenarios (`aers scenario <name>`, demo profile)
@@ -140,6 +141,10 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 | IT_W12_52 | `IT_W12_52_CallerInstanceDies_ResultIsPersistedAndRedeliveredAfterReconnectingToTheOther` | `AERS.UnitTests/MultiInstance/InstanceFailoverIntegrationTests.cs` | yes | not run |
 | IT_W12_53 | `IT_W12_53_ATaskCreatedAfterTheKillCompletesOnTheSurvivor` | `AERS.UnitTests/MultiInstance/InstanceFailoverIntegrationTests.cs` | yes | not run |
 | IT_W12_60 | `IT_W12_60_Distribution_ManyAgentsAndTasksAcrossBothInstances_NoneLostNoneHandledTwice` | `AERS.UnitTests/MultiInstance/InstanceFailoverIntegrationTests.cs` | yes | not run |
+| IT_W13_01 | `IT_W13_01_Correlation_header_is_echoed_only_after_normalization` | `AERS.UnitTests/StructuredLoggingTests.cs` | no | not run |
+| IT_W13_02 | `IT_W13_02_Formatter_emits_configured_event_with_instance_and_version` | `AERS.UnitTests/StructuredLoggingTests.cs` | no | not run |
+| IT_W13_03 | `IT_W13_03_Policy_rejection_is_logged_at_information` | `AERS.UnitTests/SecurityIntegrationTests.cs` | yes | not run |
+| IT_W13_04 | `IT_W13_04_Task_logs_keep_correlation_and_exclude_payloads_and_credentials` | `AERS.UnitTests/SecurityIntegrationTests.cs` | yes | not run |
 | IT_W6_01 | `IT_W6_01_ValidApiKeyConnects` | `AERS.UnitTests/TaskHubIntegrationTests.cs` | yes | not run |
 | IT_W6_02 | `IT_W6_02_MissingApiKeyIsRejected` | `AERS.UnitTests/TaskHubIntegrationTests.cs` | yes | not run |
 | IT_W6_03 | `IT_W6_03_RegistrationKeyIsRejectedAsApiKey` | `AERS.UnitTests/TaskHubIntegrationTests.cs` | yes | not run |

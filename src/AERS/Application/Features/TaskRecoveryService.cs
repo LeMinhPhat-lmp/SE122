@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Application.Constants;
 using Application.DTOs.Tasks;
+using Application.Exceptions;
 using Application.Interfaces.Features;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Mappings;
 using Application.Options;
 using Application.Tasks;
@@ -24,10 +26,12 @@ public sealed class TaskRecoveryService(
   IConnectionRegistry connectionRegistry,
   IMessageRelay messageRelay,
   IOptions<TaskOptions> taskOptions,
+  DependencyLogLimiter dependencyLogLimiter,
   ILogger<TaskRecoveryService> logger) : ITaskRecoveryService
 {
   public async Task RedeliverAsync(Guid agentId, CancellationToken cancellationToken = default)
   {
+    using var agentScope = LogScopes.BeginAgentScope(logger, "CallerAgentId", agentId);
     try
     {
       var tasks = await unitOfWork.TaskRepository.ListUnacknowledgedTerminalAsync(agentId, taskOptions.Value.RedeliveryBatchSize, cancellationToken);
@@ -39,20 +43,25 @@ public sealed class TaskRecoveryService(
       if (connection is null)
         return;
 
-      var delivered = 0;
       foreach (var task in tasks)
       {
+        using var scope = LogScopes.BeginTaskScope(logger, task);
         var envelope = new TaskEnvelope(TaskMessageTypes.Result, null, JsonSerializer.SerializeToElement(task.ToResult(), EnvelopeJson.Options));
         await messageRelay.SendAsync(connection, envelope, cancellationToken);
-        delivered++;
+        LogEvents.TaskRedelivered(logger, 1);
       }
 
-      logger.LogInformation("Redelivered {Delivered} unacknowledged results to agent {AgentId}.", delivered, agentId);
+    }
+    catch (StateStoreUnavailableException ex)
+    {
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       // A failed send ends the pass; nothing was deleted, so the next reconnect tries again.
-      logger.LogWarning(ex, "Redelivery to agent {AgentId} stopped early.", agentId);
+      using var scope = LogScopes.BeginAgentScope(logger, "CallerAgentId", agentId);
+      LogEvents.RelayFailed(logger, TaskMessageTypes.Result, ex.GetType().Name);
     }
   }
 }

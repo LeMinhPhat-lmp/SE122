@@ -14,6 +14,7 @@ using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
 using Application.Interfaces.Validation;
+using Application.Logging;
 using Application.Mappings;
 using Application.Models;
 using Application.Options;
@@ -37,6 +38,7 @@ public sealed class TaskService(
   IOptions<TaskOptions> taskOptions,
   IOptions<AersPolicyOptions> policyOptions,
   IOptions<InstanceOptions> instanceOptions,
+  DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
   ILogger<TaskService> logger) : ITaskService
 {
@@ -97,7 +99,9 @@ public sealed class TaskService(
     }
     catch (StateStoreUnavailableException ex)
     {
-      logger.LogWarning(ex, "The rate limiter is unavailable; task.create of agent {AgentId} is rejected (fail-closed).", callerId);
+      using var scope = LogScopes.BeginAgentScope(logger, "CallerAgentId", callerId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
       var unavailable = Result.Failure(ResultStatus.InternalError, ErrorCodes.InternalError, "A required runtime service is unavailable. Try again later.", null, true);
       await AuditRejectionAsync(callerId, unavailable, cancellationToken);
       return unavailable.ToFailure<AgentTask>();
@@ -190,6 +194,8 @@ public sealed class TaskService(
     await unitOfWork.AuditEventRepository.AddAsync(AuditEvent.Create(AuditEventTypes.TaskCreated, now, callerId, taskId, details), cancellationToken);
     await unitOfWork.SaveChangesAsync(cancellationToken);
 
+    using var taskScope = LogScopes.BeginTaskScope(logger, task);
+    LogEvents.TaskCreated(logger);
     await WriteRuntimeStateAsync(taskId, AgentTaskStatus.Submitted, now, deadlineAt, null, cancellationToken);
 
     return Result<AgentTask>.Success(task);
@@ -201,6 +207,7 @@ public sealed class TaskService(
 
   public async Task<Result<TaskDispatchOutcome>> DispatchAsync(AgentTask task, CancellationToken cancellationToken = default)
   {
+    using var taskScope = LogScopes.BeginTaskScope(logger, task);
     // A registry outage means the target cannot be reached; leaving the task submitted forever would be worse than failing it.
     ConnectionInfo? connection = null;
     try
@@ -209,7 +216,8 @@ public sealed class TaskService(
     }
     catch (StateStoreUnavailableException ex)
     {
-      logger.LogWarning(ex, "The connection registry is unavailable while dispatching task {TaskId}.", task.Id);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
 
     if (connection is null)
@@ -219,7 +227,7 @@ public sealed class TaskService(
     var targetAgent = await unitOfWork.AgentRepository.GetByIdAsync(task.TargetAgentId, trackChanges: false, cancellationToken);
 
     // submitted -> working is committed BEFORE anything is sent (decision A27).
-    if (!await TransitionAsync(task.Id, AgentTaskStatus.Submitted, AgentTaskStatus.Working, timeProvider.GetUtcNow(), null, null, task.DeadlineAt, connection.ConnectionId, cancellationToken))
+    if (!await TransitionAsync(task.Id, AgentTaskStatus.Submitted, AgentTaskStatus.Working, timeProvider.GetUtcNow(), null, null, task.DeadlineAt, connection.ConnectionId, task, cancellationToken))
       return await CurrentOutcomeAsync(task.Id, cancellationToken);
 
     var envelope = new TaskEnvelope(
@@ -233,10 +241,11 @@ public sealed class TaskService(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not relay task {TaskId} to its target agent.", task.Id);
+      LogEvents.RelayFailed(logger, TaskMessageTypes.Invoke, ex.GetType().Name);
       return await FailWithTargetUnavailableAsync(task, AgentTaskStatus.Working, cancellationToken);
     }
 
+    LogEvents.TaskDispatched(logger);
     return Result<TaskDispatchOutcome>.Success(new TaskDispatchOutcome(task.Id, AgentTaskStatus.Working, null, task.CallerAgentId, null));
   }
 
@@ -257,6 +266,7 @@ public sealed class TaskService(
     var task = await unitOfWork.TaskRepository.GetByIdAsync(taskId, trackChanges: false, cancellationToken);
     if (task is null)
       return Result<TaskResultOutcome>.Failure(ResultStatus.NotFound, ErrorCodes.TaskNotFound, "The task does not exist.");
+    using var taskScope = LogScopes.BeginTaskScope(logger, task);
     if (task.TargetAgentId != senderId)
       return Result<TaskResultOutcome>.Failure(ResultStatus.Forbidden, ErrorCodes.TaskAccessForbidden, "Only the target agent can report the result of a task.");
 
@@ -277,7 +287,7 @@ public sealed class TaskService(
       await WarnOnOutputViolationsAsync(task, output!.Value, cancellationToken);
 
     // Two concurrent results for the same task: the compare-and-set lets exactly one win (decision A39).
-    if (!await TransitionAsync(taskId, AgentTaskStatus.Working, next, timeProvider.GetUtcNow(), output, error, task.DeadlineAt, null, cancellationToken))
+    if (!await TransitionAsync(taskId, AgentTaskStatus.Working, next, timeProvider.GetUtcNow(), output, error, task.DeadlineAt, null, task, cancellationToken))
       return Result<TaskResultOutcome>.Failure(ResultStatus.Conflict, ErrorCodes.TaskStateConflict, "The task is not in the working state.");
 
     var forwarded = new TaskResult(taskId.ToString(), next.ToWire(), output, error?.ToPayload());
@@ -374,7 +384,7 @@ public sealed class TaskService(
     var error = new TaskError(ErrorCodes.TaskTimeout, "The task did not complete before its deadline.", null, false);
 
     // Compare-and-set from the status that was just read: a result, another instance or another worker tick may have won.
-    if (!await TransitionAsync(taskId, task.Status, AgentTaskStatus.Failed, now, null, error, task.DeadlineAt, null, cancellationToken))
+    if (!await TransitionAsync(taskId, task.Status, AgentTaskStatus.Failed, now, null, error, task.DeadlineAt, null, task, cancellationToken))
       return Result<TaskExpiryOutcome>.Success(new TaskExpiryOutcome(taskId, false, task.CallerAgentId, null));
 
     var result = new TaskResult(taskId.ToString(), AgentTaskStatus.Failed.ToWire(), null, error.ToPayload());
@@ -390,7 +400,7 @@ public sealed class TaskService(
     foreach (var item in working)
     {
       // A result that arrived first wins the compare-and-set; this task is then simply skipped.
-      if (!await TransitionAsync(item.Id, AgentTaskStatus.Working, AgentTaskStatus.Failed, timeProvider.GetUtcNow(), null, error, item.DeadlineAt, null, cancellationToken))
+      if (!await TransitionAsync(item.Id, AgentTaskStatus.Working, AgentTaskStatus.Failed, timeProvider.GetUtcNow(), null, error, item.DeadlineAt, null, null, cancellationToken))
         continue;
 
       var result = new TaskResult(item.Id.ToString(), AgentTaskStatus.Failed.ToWire(), null, error.ToPayload());
@@ -417,6 +427,7 @@ public sealed class TaskService(
     TaskError? error,
     DateTimeOffset deadlineAt,
     string? connectionId,
+    AgentTask? taskContext,
     CancellationToken cancellationToken)
   {
     if (!expected.CanTransitionTo(next))
@@ -435,6 +446,11 @@ public sealed class TaskService(
     await unitOfWork.AuditEventRepository.AddAsync(AuditEvent.Create(AuditEventTypes.TaskStatusChanged, now, null, taskId, details), cancellationToken);
     await unitOfWork.SaveChangesAsync(cancellationToken);
     await transaction.CommitTransactionAsync(cancellationToken);
+
+    using var taskScope = taskContext is null
+      ? LogScopes.BeginTaskScope(logger, taskId)
+      : LogScopes.BeginTaskScope(logger, taskContext);
+    LogEvents.TaskStatusChanged(logger, expected.ToWire(), next.ToWire());
 
     // After the commit and only for a transition that won the compare-and-set (A43, ADR-W7-01).
     await WriteRuntimeStateAsync(taskId, next, now, deadlineAt, connectionId, cancellationToken);
@@ -455,7 +471,8 @@ public sealed class TaskService(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not write the runtime state of task {TaskId}.", taskId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
   }
 
@@ -468,19 +485,15 @@ public sealed class TaskService(
       var capability = target?.Capabilities.FirstOrDefault(candidate =>
         !candidate.IsDeleted && string.Equals(candidate.Name, task.CapabilityName, StringComparison.Ordinal));
       if (capability is null)
-      {
-        logger.LogInformation("Output check skipped for task {TaskId}: capability {Capability} was not found.", task.Id, task.CapabilityName);
         return;
-      }
 
       var violations = inputSchemaValidator.Validate(capability.OutputSchemaJson, output);
       if (violations.Count > 0)
-        logger.LogWarning("The output of task {TaskId} violates the outputSchema of capability {Capability} ({ViolationCount} violations).",
-          task.Id, task.CapabilityName, violations.Count);
+        LogEvents.TaskResultRejected(logger, "OUTPUT_SCHEMA_VIOLATION", violations.Count);
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "The output check of task {TaskId} could not run; the task is completed anyway.", task.Id);
+      LogEvents.TaskResultRejected(logger, "OUTPUT_VALIDATION_FAILED", 0);
     }
   }
 
@@ -488,7 +501,7 @@ public sealed class TaskService(
   {
     var error = new TaskError(ErrorCodes.TargetUnavailable, "The target agent is not connected.", null, true);
 
-    if (!await TransitionAsync(task.Id, expected, AgentTaskStatus.Failed, timeProvider.GetUtcNow(), null, error, task.DeadlineAt, null, cancellationToken))
+    if (!await TransitionAsync(task.Id, expected, AgentTaskStatus.Failed, timeProvider.GetUtcNow(), null, error, task.DeadlineAt, null, task, cancellationToken))
       return await CurrentOutcomeAsync(task.Id, cancellationToken);
 
     var payload = error.ToPayload();
@@ -509,6 +522,13 @@ public sealed class TaskService(
   /// <summary>Writes policy.rejected in its own SaveChanges; a failure to audit never changes the error returned to the caller.</summary>
   private async Task AuditRejectionAsync(Guid callerId, Result failure, CancellationToken cancellationToken)
   {
+    using var scope = logger.BeginScope(new Dictionary<string, object?>
+    {
+      ["CallerAgentId"] = callerId,
+      ["ErrorCode"] = failure.ErrorCode
+    });
+    if (failure.ErrorCode != ErrorCodes.InternalError)
+      LogEvents.PolicyRejected(logger, failure.ErrorCode ?? "UNKNOWN");
     try
     {
       var details = JsonSerializer.SerializeToElement(new { errorCode = failure.ErrorCode }, EnvelopeJson.Options);
@@ -518,7 +538,8 @@ public sealed class TaskService(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not write the policy.rejected audit event for agent {AgentId}.", callerId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Postgres))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Postgres, ex.GetType().Name);
     }
   }
 

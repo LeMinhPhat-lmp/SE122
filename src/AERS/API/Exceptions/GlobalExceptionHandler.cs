@@ -1,6 +1,7 @@
 using API.Extensions;
 using Application.DTOs.Result.Enums;
 using Application.Interfaces.Errors;
+using Application.Logging;
 using Microsoft.AspNetCore.Diagnostics;
 
 namespace API.Exceptions;
@@ -16,7 +17,10 @@ public sealed class GlobalExceptionHandler(IErrorClassifier errorClassifier, ILo
     var failure = errorClassifier.Classify(exception);
 
     if (failure.ResultStatus == ResultStatus.InternalError)
-      logger.LogError(exception, "Unhandled exception for {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+    {
+      using var scope = logger.BeginScope(new Dictionary<string, object?> { ["ErrorCode"] = failure.ErrorCode });
+      LogEvents.UnhandledException(logger, exception.GetType().Name, failure.ErrorCode ?? "UNKNOWN");
+    }
 
     await httpContext.Response.WriteErrorAsync(failure, cancellationToken);
 

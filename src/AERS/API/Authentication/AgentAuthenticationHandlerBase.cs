@@ -3,6 +3,7 @@ using API.Extensions;
 using Application.Constants;
 using Application.DTOs.Result.Enums;
 using Application.DTOs.Result.Responses;
+using Application.Logging;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
@@ -28,13 +29,11 @@ public abstract class AgentAuthenticationHandlerBase(
   /// </summary>
   protected void LogFailure(string failureClass)
   {
-    var remote = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    if (!logLimiter.ShouldLog(remote, failureClass))
+    var remoteAddress = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    if (!logLimiter.ShouldLog(remoteAddress, failureClass))
       return;
 
-    Logger.LogWarning(
-      "Authentication failed: scheme {Scheme}, reason {Reason}, path {Path}, remote address {RemoteAddress}, hub {IsHub}.",
-      Scheme.Name, failureClass, Request.Path.Value, remote, Request.Path.StartsWithSegments("/hubs"));
+    LogEvents.AuthFailed(Logger, Scheme.Name, failureClass, Request.Path.Value ?? string.Empty, Request.Path.StartsWithSegments("/hubs"));
   }
 
   protected override async Task HandleChallengeAsync(AuthenticationProperties properties)

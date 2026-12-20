@@ -1,4 +1,5 @@
 using Application.DTOs.Agent.Requests;
+using Application.Logging;
 using Application.Options;
 using Application.Services;
 using FluentValidation;
@@ -27,6 +28,7 @@ public sealed class DeregistrationTerminationTests
       Microsoft.Extensions.Options.Options.Create(new DiscoveryOptions()),
       new FakeDomainAccessPolicy((caller, target) => caller == target),
       terminator,
+      new DependencyLogLimiter(TimeProvider.System),
       TimeProvider.System,
       NullLogger<AgentRegistryService>.Instance);
 
@@ -50,7 +52,7 @@ public sealed class DeregistrationTerminationTests
       new InlineValidator<AgentRegistrationRequest>(), new UnusedApiKeyService(), new RecordingPresenceStore(),
       Microsoft.Extensions.Options.Options.Create(new AersPolicyOptions()),
       Microsoft.Extensions.Options.Options.Create(new DiscoveryOptions()),
-      new FakeDomainAccessPolicy((caller, target) => caller == target), terminator, TimeProvider.System,
+      new FakeDomainAccessPolicy((caller, target) => caller == target), terminator, new DependencyLogLimiter(TimeProvider.System), TimeProvider.System,
       NullLogger<AgentRegistryService>.Instance);
 
     var result = await service.DeregisterAsync(agent.Id, TestData.AgentCaller(Guid.NewGuid(), "jobhunt"));

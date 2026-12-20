@@ -192,8 +192,8 @@ case_T12() {
   have_sql && [ "$(sql "select count(*) from audit_events")" != "$before" ] && { result T12 FAIL "audit_events changed"; return 0; }
   capture_compose_api_logs
   if [ -n "${AERS_API_LOG:-}" ] && [ -f "$AERS_API_LOG" ]; then
-    # T-02's JSON switch must update these shell patterns and ReportWriter.ManualCaseResults.
-    lines=$(grep -c 'Authentication failed:' "$AERS_API_LOG" || true); leaked=$(grep -c 'wrongwrongwrong' "$AERS_API_LOG" || true)
+    lines=$(grep -Ec '"EventId":\{"Id":1100,"Name":"auth.failed"|Authentication failed:' "$AERS_API_LOG" || true)
+    leaked=$(grep -c 'wrongwrongwrong' "$AERS_API_LOG" || true)
     evidence T12 "log lines: $lines, lines containing the key: $leaked"
     if [ "$leaked" != 0 ]; then result T12 FAIL "key found in the log"
     elif [ "$lines" -gt 0 ]; then result T12 PASS "authentication warning observed and no key in the log"
@@ -208,7 +208,8 @@ case_T13() {
   echo "$out" | grep -q '"status":"completed"' || { result T13 FAIL "typed task did not complete"; return 0; }
   capture_compose_api_logs
   if [ -n "${AERS_API_LOG:-}" ] && [ -f "$AERS_API_LOG" ]; then
-    if grep -q 'violates the outputSchema' "$AERS_API_LOG"; then result T13 PASS "completed task and outputSchema warning"
+    if grep -Eq '"EventId":\{"Id":1305,"Name":"task.result_rejected"|OUTPUT_SCHEMA_VIOLATION|Task result was rejected or failed output validation|violates the outputSchema' "$AERS_API_LOG"; then
+      result T13 PASS "completed task and outputSchema warning"
     else result T13 FAIL "no outputSchema warning in the captured log"; fi
   else result T13 PARTIAL "set AERS_API_LOG and register a capability whose outputSchema the echo output violates"; fi
 }

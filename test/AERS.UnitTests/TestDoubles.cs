@@ -5,6 +5,7 @@ using Application.Interfaces.Policies;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
 using Application.Interfaces.Security;
+using Application.Logging;
 using Application.Models;
 using Application.Options;
 using Application.Services;
@@ -137,6 +138,7 @@ internal static class TestData
       Options.Create(discovery ?? new DiscoveryOptions()),
       policy,
       new NoopConnectionTerminator(),
+      new DependencyLogLimiter(TimeProvider.System),
       TimeProvider.System,
       NullLogger<AgentRegistryService>.Instance);
 }

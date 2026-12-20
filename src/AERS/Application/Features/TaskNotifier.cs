@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Application.Constants;
 using Application.DTOs.Tasks;
+using Application.Exceptions;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -16,6 +18,7 @@ namespace Application.Services;
 public sealed class TaskNotifier(
   IConnectionRegistry connectionRegistry,
   IMessageRelay messageRelay,
+  DependencyLogLimiter dependencyLogLimiter,
   ILogger<TaskNotifier> logger) : ITaskNotifier
 {
   public Task NotifyResultAsync(Guid callerAgentId, TaskResult result, CancellationToken cancellationToken = default) =>
@@ -37,20 +40,31 @@ public sealed class TaskNotifier(
 
   private async Task PushAsync(Guid agentId, string taskId, TaskEnvelope envelope, CancellationToken cancellationToken)
   {
+    var properties = new Dictionary<string, object?>
+    {
+      ["CallerAgentId"] = agentId,
+      ["MessageType"] = envelope.MessageType
+    };
+    if (Guid.TryParse(taskId, out var taskGuid))
+      properties["TaskId"] = taskGuid;
+    using var scope = logger.BeginScope(properties);
+
     try
     {
       var connection = await connectionRegistry.ResolveAsync(agentId, cancellationToken);
       if (connection is null)
-      {
-        logger.LogInformation("Agent {AgentId} has no connection; the {MessageType} of task {TaskId} is not pushed.", agentId, envelope.MessageType, taskId);
         return;
-      }
 
       await messageRelay.SendAsync(connection, envelope, cancellationToken);
     }
+    catch (StateStoreUnavailableException ex)
+    {
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
+    }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not push the {MessageType} of task {TaskId} to agent {AgentId}.", envelope.MessageType, taskId, agentId);
+      LogEvents.RelayFailed(logger, envelope.MessageType, ex.GetType().Name);
     }
   }
 }

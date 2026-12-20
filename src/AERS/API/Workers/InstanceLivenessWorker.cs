@@ -1,5 +1,6 @@
 using API.Realtime;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Options;
 using Microsoft.Extensions.Options;
 
@@ -18,6 +19,7 @@ public sealed class InstanceLivenessWorker(
   LiveConnectionTracker liveConnections,
   IHostApplicationLifetime applicationLifetime,
   IOptions<InstanceOptions> instanceOptions,
+  DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
   ILogger<InstanceLivenessWorker> logger) : BackgroundService
 {
@@ -62,7 +64,8 @@ public sealed class InstanceLivenessWorker(
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
       // Redis is down: the next tick tries again. Until then other instances may consider this one dead once the TTL passes.
-      logger.LogWarning(ex, "Could not refresh the liveness key of instance {InstanceId}.", options.Id);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
   }
 
@@ -81,6 +84,12 @@ public sealed class InstanceLivenessWorker(
 
       foreach (var (agentId, connectionId) in liveConnections.Snapshot())
       {
+        using var logScope = logger.BeginScope(new Dictionary<string, object?>
+        {
+          ["TargetAgentId"] = agentId,
+          ["ConnectionId"] = connectionId,
+          ["InstanceId"] = instanceId
+        });
         if (await registry.ResolveAsync(agentId, cancellationToken) is not null)
           continue;
 
@@ -90,12 +99,13 @@ public sealed class InstanceLivenessWorker(
         if (!liveConnections.Snapshot().Contains((agentId, connectionId)))
           await registry.UnbindAsync(agentId, connectionId, cancellationToken);
         else
-          logger.LogInformation("Re-bound the connection of agent {AgentId} on instance {InstanceId}.", agentId, instanceId);
+          LogEvents.HubConnected(logger);
       }
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not repair the connection mappings of instance {InstanceId}.", instanceOptions.Value.Id);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
   }
 
@@ -104,10 +114,7 @@ public sealed class InstanceLivenessWorker(
   {
     var options = instanceOptions.Value;
     if (!options.GracefulShutdownCleanup)
-    {
-      logger.LogWarning("Graceful shutdown clean-up is disabled; instance {InstanceId} is left to expire like a crashed one.", options.Id);
       return;
-    }
 
     using var budget = new CancellationTokenSource(CleanupBudget);
     try
@@ -127,11 +134,11 @@ public sealed class InstanceLivenessWorker(
 
       // Anything left behind under this instance id (for example a mapping that was bound during the stop).
       await registry.PurgeInstanceAsync(options.Id, budget.Token);
-      logger.LogInformation("Instance {InstanceId} released its liveness key and connection mappings.", options.Id);
     }
     catch (Exception ex) when (ex is not OperationCanceledException || budget.IsCancellationRequested)
     {
-      logger.LogWarning(ex, "The shutdown clean-up of instance {InstanceId} did not complete; the liveness key expires on its own.", options.Id);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
   }
 }

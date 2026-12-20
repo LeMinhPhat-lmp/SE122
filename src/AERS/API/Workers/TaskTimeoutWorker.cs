@@ -2,6 +2,7 @@ using Application.Interfaces.Features;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Options;
 using Microsoft.Extensions.Options;
 
@@ -15,6 +16,7 @@ namespace API.Workers;
 public sealed class TaskTimeoutWorker(
   IServiceScopeFactory scopeFactory,
   IOptions<TaskOptions> taskOptions,
+  DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
   ILogger<TaskTimeoutWorker> logger) : BackgroundService
 {
@@ -28,12 +30,11 @@ public sealed class TaskTimeoutWorker(
       {
         try
         {
-          var failed = await RunOnceAsync(stoppingToken);
-          logger.LogDebug("Timeout worker tick finished; {FailedCount} tasks failed.", failed);
+          await RunOnceAsync(stoppingToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-          logger.LogError(ex, "A timeout worker tick failed; it is retried on the next tick.");
+          LogEvents.WorkerIterationFailed(logger, "task-timeout", ex.GetType().Name);
         }
       }
       while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -67,7 +68,8 @@ public sealed class TaskTimeoutWorker(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "The disconnected target step could not run; tasks still end by TASK_TIMEOUT.");
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
 
     return failed;
@@ -85,6 +87,7 @@ public sealed class TaskTimeoutWorker(
     var expired = 0;
     foreach (var item in due)
     {
+      using var taskScope = LogScopes.BeginTaskScope(logger, item.Id);
       try
       {
         var outcome = await taskService.ExpireAsync(item.Id, cancellationToken);
@@ -92,12 +95,12 @@ public sealed class TaskTimeoutWorker(
           continue;
 
         expired++;
-        logger.LogInformation("Task {TaskId} expired.", item.Id);
+        LogEvents.TaskTimeout(logger);
         await notifier.NotifyResultAsync(outcome.Data.CallerAgentId, outcome.Data.ResultToPush!, cancellationToken);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        logger.LogWarning(ex, "Could not expire task {TaskId}.", item.Id);
+        LogEvents.WorkerIterationFailed(logger, "task-timeout", ex.GetType().Name);
       }
     }
 
@@ -119,6 +122,7 @@ public sealed class TaskTimeoutWorker(
     var failed = 0;
     foreach (var agentId in due)
     {
+      using var agentScope = LogScopes.BeginAgentScope(logger, "TargetAgentId", agentId);
       try
       {
         // A target that is connected again is fine; its mark is stale.
@@ -134,7 +138,8 @@ public sealed class TaskTimeoutWorker(
 
         foreach (var outcome in batch.Data!.Failed)
         {
-          logger.LogInformation("Task {TaskId} failed because target agent {AgentId} did not reconnect.", outcome.TaskId, agentId);
+          using var taskScope = LogScopes.BeginTaskScope(logger, outcome.TaskId);
+          LogEvents.TaskTimeout(logger);
           await notifier.NotifyResultAsync(outcome.CallerAgentId, outcome.ResultToPush!, cancellationToken);
         }
 
@@ -144,7 +149,7 @@ public sealed class TaskTimeoutWorker(
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        logger.LogWarning(ex, "Could not process the disconnected target agent {AgentId}.", agentId);
+        LogEvents.WorkerIterationFailed(logger, "task-timeout", ex.GetType().Name);
       }
     }
 

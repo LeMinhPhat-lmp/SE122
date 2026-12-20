@@ -4,9 +4,11 @@ using Application.DTOs.Result.Enums;
 using Application.DTOs.Result.Responses;
 using Application.DTOs.Tasks;
 using Application.Exceptions;
+using Application.Logging;
 using Application.Models;
 using Domain.Constants;
 using Domain.Enums;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace AERS.UnitTests;
@@ -106,8 +108,9 @@ public sealed class TaskServiceWeek7Tests
     Assert.True(dispatched.IsSuccess);
     Assert.True(received.IsSuccess);
     Assert.Equal(AgentTaskStatus.Completed, task.Status);
-    Assert.Equal(3, f.Log.Warnings.Count());
-    Assert.All(f.Log.Warnings, message => Assert.Contains(task.Id.ToString(), message));
+    var dependencyWarning = Assert.Single(f.Log.Entries, entry => entry.EventId.Id == 1700);
+    Assert.Equal(DependencyLogLimiter.Redis, dependencyWarning.Properties["Dependency"]);
+    Assert.Single(f.Log.Warnings);
   }
 
   // ---------------------------------------------------------------- expiry and child deadline (A-02)
@@ -339,10 +342,10 @@ public sealed class TaskServiceWeek7Tests
 
     Assert.True(received.IsSuccess);
     Assert.Equal(AgentTaskStatus.Completed, task.Status);
-    var warning = Assert.Single(f.Log.Warnings);
-    Assert.Contains(task.Id.ToString(), warning);
-    Assert.Contains("echo", warning);
-    Assert.DoesNotContain("top-secret-value", warning);
+    var warning = Assert.Single(f.Log.Entries, entry => entry.EventId.Id == 1305);
+    Assert.Equal(task.Id, warning.Properties["TaskId"]);
+    Assert.Equal("OUTPUT_SCHEMA_VIOLATION", warning.Properties["ErrorCode"]);
+    Assert.DoesNotContain("top-secret-value", warning.Message);
   }
 
   [Fact]
@@ -386,6 +389,21 @@ public sealed class TaskServiceWeek7Tests
     Assert.Empty(f.Tasks.Tasks);
     Assert.Equal(0, f.Agents.CapabilityLookups);
     Assert.Equal(ErrorCodes.RateLimited, RejectionCode(f));
+  }
+
+  [Fact]
+  public async Task UT_W13_04_Policy_rejection_logs_information_with_an_error_code()
+  {
+    var f = new TaskFixture();
+    var caller = f.AddAgent("caller-domain");
+    var target = f.AddAgent("target-domain");
+
+    var result = await f.Service.CreateAsync(Request(target.Id), TaskFixture.As(caller));
+
+    Assert.Equal(ErrorCodes.DomainForbidden, result.ErrorCode);
+    var rejection = Assert.Single(f.Log.Entries, entry => entry.EventId.Id == 1200);
+    Assert.Equal(LogLevel.Information, rejection.Level);
+    Assert.Equal(ErrorCodes.DomainForbidden, rejection.Properties["ErrorCode"]);
   }
 
   [Fact]

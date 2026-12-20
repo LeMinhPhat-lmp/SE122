@@ -1,13 +1,19 @@
+using System.Reflection;
 using API.Extensions;
+using API.Logging;
 using API.Middleware;
 using API.Realtime;
+using Application.Constants;
 using Application.Extensions;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Options;
 using Infrastructure.Extensions;
 using Infrastructure.Persistences;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Serilog;
+using Serilog.Events;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,7 +40,16 @@ builder.Services.AddApplicationOptions(builder.Configuration);
 builder.Services.AddApplicationServices();
 builder.Services.AddApplicationValidators();
 
+builder.Host.UseSerilog((context, services, loggerConfiguration) =>
+{
+  var instanceOptions = services.GetRequiredService<IOptions<InstanceOptions>>().Value;
+  var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+  var formatter = ApiLoggingConfiguration.Configure(loggerConfiguration, context.Configuration, instanceOptions, version, context.HostingEnvironment.IsDevelopment());
+  loggerConfiguration.WriteTo.Console(formatter);
+}, writeToProviders: true);
+
 var app = builder.Build();
+var dependencyLogLimiter = app.Services.GetRequiredService<DependencyLogLimiter>();
 
 // Decision A87: "--migrate-only" applies the migrations and exits, without starting Kestrel (compose "migrator" service).
 if (args.Contains("--migrate-only"))
@@ -43,12 +58,11 @@ if (args.Contains("--migrate-only"))
   {
     using var migrationScope = app.Services.CreateScope();
     await migrationScope.ServiceProvider.GetRequiredService<AersDbContext>().Database.MigrateAsync();
-    app.Logger.LogInformation("Database migrations applied.");
     return 0;
   }
   catch (Exception ex)
   {
-    app.Logger.LogCritical(ex, "Database migration failed.");
+    LogEvents.UnhandledException(app.Logger, ex.GetType().Name, ErrorCodes.InternalError);
     return 1;
   }
 }
@@ -72,12 +86,31 @@ using (var purgeScope = app.Services.CreateScope())
   catch (Exception ex)
   {
     // Consistent with AbortOnConnectFail = false: the app starts even if Redis is down.
-    app.Logger.LogWarning(ex, "Could not purge the stale connection mappings of instance {InstanceId} at startup.", instanceId);
+    if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+      LogEvents.DependencyUnavailable(app.Logger, DependencyLogLimiter.Redis, ex.GetType().Name);
   }
 }
 
 // First in the pipeline: the instance header must also be on the responses written by the exception handler (A88).
 app.UseMiddleware<InstanceHeaderMiddleware>();
+app.UseMiddleware<CorrelationIdMiddleware>();
+
+app.UseSerilogRequestLogging(options =>
+{
+  options.GetLevel = (httpContext, elapsed, exception) =>
+  {
+    var path = httpContext.Request.Path.Value ?? string.Empty;
+    if (path.StartsWith("/health", StringComparison.OrdinalIgnoreCase)
+      || path.StartsWith("/metrics", StringComparison.OrdinalIgnoreCase))
+      return LogEventLevel.Verbose;
+    if (httpContext.Response.StatusCode >= 500)
+      return LogEventLevel.Error;
+    if (elapsed >= 1000)
+      return LogEventLevel.Warning;
+    return app.Environment.IsDevelopment() ? LogEventLevel.Information : LogEventLevel.Verbose;
+  };
+  options.EnrichDiagnosticContext = (diagnosticContext, _) => diagnosticContext.Set("EventName", "http.request");
+});
 
 app.UseExceptionHandler();
 
@@ -93,6 +126,17 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<AgentHub>("/hubs/agent");
+
+var applicationLifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
+var startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
+applicationLifetime.ApplicationStarted.Register(() =>
+{
+  LogEvents.InstanceStarted(startupLogger);
+});
+applicationLifetime.ApplicationStopping.Register(() =>
+{
+  LogEvents.InstanceStopping(startupLogger);
+});
 
 app.Run();
 return 0;
