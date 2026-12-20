@@ -1,0 +1,127 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": false,
+  "graphTooltip": 1,
+  "id": null,
+  "panels": [
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 1, "unit": "short"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 0, "y": 0},
+      "id": 1,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "aers_instance_up{job=\"aers\",instance=~\"$instance\"}", "legendFormat": "{{instance}}", "range": true, "refId": "A"}],
+      "title": "Instances up",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 8, "y": 0},
+      "id": 2,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (instance) (rate(http_server_request_duration_seconds_count{job=\"aers\",instance=~\"$instance\"}[5m]))", "legendFormat": "{{instance}}", "range": true, "refId": "A"}],
+      "title": "HTTP request rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "percentunit"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 16, "y": 0},
+      "id": 3,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum(rate(http_server_request_duration_seconds_count{job=\"aers\",http_response_status_code=~\"5..\",instance=~\"$instance\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{job=\"aers\",instance=~\"$instance\"}[5m]))", "legendFormat": "5xx share", "range": true, "refId": "A"}],
+      "title": "HTTP server error ratio",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 0, "y": 7},
+      "id": 4,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "histogram_quantile(0.95, sum by (instance, le) (rate(http_server_request_duration_seconds_bucket{job=\"aers\",instance=~\"$instance\"}[5m])))", "legendFormat": "{{instance}} p95", "range": true, "refId": "A"}],
+      "title": "HTTP request p95 latency",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 8, "y": 7},
+      "id": 5,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (instance) (rate(aers_tasks_created_total{instance=~\"$instance\"}[5m]))", "legendFormat": "{{instance}}", "range": true, "refId": "A"}],
+      "title": "Tasks created per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 16, "y": 7},
+      "id": 6,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (instance, status) (rate(aers_tasks_terminal_total{instance=~\"$instance\"}[5m]))", "legendFormat": "{{instance}} {{status}}", "range": true, "refId": "A"}],
+      "title": "Terminal tasks per second by status",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "unit": "short"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 12, "x": 0, "y": 14},
+      "id": 7,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "aers_hub_connections{instance=~\"$instance\"}", "legendFormat": "{{instance}}", "range": true, "refId": "A"}],
+      "title": "Hub connections by instance",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 1, "unit": "short"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 12, "x": 12, "y": 14},
+      "id": 8,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "aers_dependency_up{instance=~\"$instance\"}", "legendFormat": "{{instance}} {{dependency}}", "range": true, "refId": "A"}],
+      "title": "Dependency availability",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["aers", "observability"],
+  "templating": {
+    "list": [
+      {
+        "current": {"selected": true, "text": "All", "value": "$__all"},
+        "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+        "definition": "label_values(up{job=\"aers\"}, instance)",
+        "includeAll": true,
+        "multi": true,
+        "name": "instance",
+        "options": [],
+        "query": {"query": "label_values(up{job=\"aers\"}, instance)", "refId": "StandardVariableQuery"},
+        "refresh": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {"from": "now-1h", "to": "now"},
+  "timezone": "browser",
+  "title": "AERS overview",
+  "uid": "aers-overview",
+  "version": 1
+}

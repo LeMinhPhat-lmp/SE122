@@ -1,0 +1,102 @@
+groups:
+  - name: aers
+    rules:
+      - alert: AersInstanceDown
+        expr: up{job="aers"} == 0 or aers_instance_up{job="aers"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "An AERS instance is unavailable"
+          description: "Prometheus cannot scrape a configured AERS instance or its liveness gauge is zero."
+          runbook: "docs/final/10-Monitoring-Guide.md#aersinstancedown"
+
+      - alert: AersHighServerErrorRate
+        expr: sum(rate(http_server_request_duration_seconds_count{job="aers",http_response_status_code=~"5.."}[5m])) / sum(rate(http_server_request_duration_seconds_count{job="aers"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS HTTP server errors are elevated"
+          description: "More than 5% of observed HTTP requests returned a server error during the last five minutes."
+          runbook: "docs/final/10-Monitoring-Guide.md#aershighservererrorrate"
+
+      - alert: AersTaskTimeoutsRising
+        expr: sum(rate(aers_tasks_terminal_total{error_code="TASK_TIMEOUT"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS task timeouts are occurring"
+          description: "The five-minute rate of terminal tasks with TASK_TIMEOUT has remained above zero."
+          runbook: "docs/final/10-Monitoring-Guide.md#aerstasktimeoutsrising"
+
+      - alert: AersTargetUnavailableBurst
+        expr: sum(increase(aers_tasks_terminal_total{error_code="TARGET_UNAVAILABLE"}[5m])) >= 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS targets are frequently unavailable"
+          description: "Five or more tasks ended with TARGET_UNAVAILABLE during the last five minutes."
+          runbook: "docs/final/10-Monitoring-Guide.md#aerstargetunavailableburst"
+
+      - alert: AersDependencyDown
+        expr: aers_dependency_up{dependency=~"postgres|redis"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "An AERS dependency is unavailable"
+          description: "An AERS instance reports PostgreSQL or Redis as unavailable."
+          runbook: "docs/final/10-Monitoring-Guide.md#aersdependencydown"
+
+      - alert: AersAuthFailureBurst
+        expr: sum(rate(aers_auth_failures_total[5m])) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS authentication failures are elevated"
+          description: "Authentication failures exceed 30 per minute; metric labels contain only bounded scheme and reason values."
+          runbook: "docs/final/10-Monitoring-Guide.md#aersauthfailureburst"
+
+      - alert: AersThrottleActive
+        expr: sum(increase(aers_throttle_rejections_total[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS is rejecting throttled requests"
+          description: "One or more authentication, hub, or task rate-limit rejections occurred during the last five minutes."
+          runbook: "docs/final/10-Monitoring-Guide.md#aerthrottleactive"
+
+      - alert: AersHubConnectionsDrop
+        expr: sum(aers_hub_connections) > 0 and sum(aers_hub_connections) < 0.5 * sum(aers_hub_connections offset 5m)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS hub connections dropped"
+          description: "The cluster-wide hub connection gauge is less than half its value five minutes ago."
+          runbook: "docs/final/10-Monitoring-Guide.md#aershubconnectionsdrop"
+
+      - alert: AersTaskLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(aers_task_lifetime_seconds_bucket{status="completed"}[5m]))) > 5
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "AERS completed-task p95 latency is elevated"
+          description: "Completed task lifetime p95 exceeds the initial five-second operational threshold."
+          runbook: "docs/final/10-Monitoring-Guide.md#aerstasklatencyhigh"
+
+      - alert: AersActiveTasksStuck
+        expr: sum(aers_tasks_active{status="working"}) > 0 and (sum(increase(aers_tasks_terminal_total[10m])) or vector(0)) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AERS has active tasks but no terminal progress"
+          description: "Working tasks are present and no task has reached a terminal state in the last ten minutes."
+          runbook: "docs/final/10-Monitoring-Guide.md#aersactivetasksstuck"

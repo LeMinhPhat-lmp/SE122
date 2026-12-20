@@ -1,0 +1,141 @@
+{
+  "annotations": {"list": [{"builtIn": 1, "datasource": {"type": "grafana", "uid": "-- Grafana --"}, "enable": true, "hide": true, "iconColor": "rgba(0, 211, 255, 1)", "name": "Annotations & Alerts", "type": "dashboard"}]},
+  "editable": false,
+  "graphTooltip": 1,
+  "id": null,
+  "panels": [
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 0},
+      "id": 1,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{image!=\"\"}[5m]))", "legendFormat": "{{name}}", "range": true, "refId": "A"}],
+      "title": "Container CPU cores",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 0},
+      "id": 2,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "container_memory_working_set_bytes{image!=\"\"}", "legendFormat": "{{name}}", "range": true, "refId": "A"}],
+      "title": "Container working-set memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "Bps"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 0},
+      "id": 3,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [
+        {"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (name) (rate(container_network_receive_bytes_total{image!=\"\"}[5m]))", "legendFormat": "{{name}} receive", "range": true, "refId": "A"},
+        {"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (name) (rate(container_network_transmit_bytes_total{image!=\"\"}[5m]))", "legendFormat": "{{name}} transmit", "range": true, "refId": "B"}
+      ],
+      "title": "Container network throughput",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 8},
+      "id": 4,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "rate(redis_commands_processed_total[5m])", "legendFormat": "commands/s", "range": true, "refId": "A"}],
+      "title": "Redis operations per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 8},
+      "id": 5,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "redis_memory_used_bytes", "legendFormat": "Redis used memory", "range": true, "refId": "A"}],
+      "title": "Redis memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 8},
+      "id": 6,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "sum by (state) (pg_stat_activity_count)", "legendFormat": "{{state}}", "range": true, "refId": "A"}],
+      "title": "PostgreSQL connections by state",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 16},
+      "id": 7,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [
+        {"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "rate(pg_stat_database_xact_commit[5m])", "legendFormat": "{{datname}} commit/s", "range": true, "refId": "A"},
+        {"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "rate(pg_stat_database_xact_rollback[5m])", "legendFormat": "{{datname}} rollback/s", "range": true, "refId": "B"}
+      ],
+      "title": "PostgreSQL transactions",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16},
+      "id": 8,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "rate(process_runtime_dotnet_gc_collections_total[5m])", "legendFormat": "generation {{generation}}", "range": true, "refId": "A"}],
+      "title": ".NET GC collections",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16},
+      "id": 9,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "process_runtime_dotnet_gc_heap_size_bytes", "legendFormat": "{{instance}}", "range": true, "refId": "A"}],
+      "title": ".NET GC heap size",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+      "id": 10,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}, "tooltip": {"mode": "single"}},
+      "targets": [
+        {"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "process_runtime_dotnet_thread_pool_queue_length", "legendFormat": "{{instance}} queue", "range": true, "refId": "A"},
+        {"datasource": {"type": "prometheus", "uid": "aers-prometheus"}, "editorMode": "code", "expr": "process_runtime_dotnet_thread_pool_thread_count", "legendFormat": "{{instance}} threads", "range": true, "refId": "B"}
+      ],
+      "title": ".NET thread pool queue and threads",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["aers", "observability", "infrastructure"],
+  "templating": {
+    "list": [
+      {
+        "current": {"selected": true, "text": "All", "value": "$__all"},
+        "datasource": {"type": "prometheus", "uid": "aers-prometheus"},
+        "definition": "label_values(up{job=\"aers\"}, instance)",
+        "includeAll": true,
+        "multi": true,
+        "name": "instance",
+        "options": [],
+        "query": {"query": "label_values(up{job=\"aers\"}, instance)", "refId": "StandardVariableQuery"},
+        "refresh": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {"from": "now-1h", "to": "now"},
+  "timezone": "browser",
+  "title": "AERS infrastructure",
+  "uid": "aers-infra",
+  "version": 1
+}

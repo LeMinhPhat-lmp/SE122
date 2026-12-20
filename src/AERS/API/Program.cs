@@ -32,7 +32,7 @@ if (samplingRatio is < 0 or > 1 || double.IsNaN(samplingRatio))
   throw new InvalidOperationException("Aers:Observability:Tracing:SamplingRatio must be between 0 and 1.");
 
 var openTelemetry = builder.Services.AddOpenTelemetry()
-  .ConfigureResource(resource => resource.AddService("AERS", serviceVersion: productVersion))
+  .ConfigureResource(resource => resource.AddService("aers", serviceVersion: productVersion))
   .WithMetrics(metrics =>
   {
     metrics.AddMeter(AersMetrics.MeterName)

@@ -115,6 +115,27 @@ scripts/deploy/smoke.sh --demo     # with the demo profile
 It registers an agent through the balancer, calls `GET /agents`, proves that both instances answer (20 requests), stops `aers-1` and
 requires the balancer to keep serving through `aers-2` within 10 seconds. Exit code 0 means every check passed.
 
+## Monitoring stack
+
+Set `GRAFANA_ADMIN_PASSWORD` in `deploy/.env`, then layer the observability and demo files over the base stack:
+
+```bash
+docker compose --env-file deploy/.env \
+  -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.demo.yml \
+  -f deploy/docker-compose.observability.yml up --build -d
+```
+
+Grafana is at `http://127.0.0.1:3000`, Prometheus at `http://127.0.0.1:9090`, and Jaeger at `http://127.0.0.1:16686`. All require local host access; Grafana requires the configured admin password. Prometheus discovers AERS instances from `deploy/observability/targets/aers.json`. The complete panel, alert, and task-trace runbooks are in [`docs/final/10-Monitoring-Guide.md`](../docs/final/10-Monitoring-Guide.md).
+
+Run the validators and live smoke check with:
+
+```bash
+scripts/observability/validate.sh
+scripts/observability/smoke.sh
+# If aers/api:local is already built: scripts/observability/smoke.sh --no-build
+```
+
 ## Behavior to know
 
 * `/hubs/` is proxied **without** retry on another upstream. If an instance dies, the agent's connection closes; the agent reconnects through the
