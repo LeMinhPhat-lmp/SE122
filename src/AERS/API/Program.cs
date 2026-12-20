@@ -13,6 +13,7 @@ using Infrastructure.Extensions;
 using Infrastructure.Observability;
 using Infrastructure.Persistences;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -54,12 +55,31 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
 
 // Decision A10: there is no default "open door". Outside Development the app refuses to start without a registration key.
 var registrationKeys = builder.Configuration.GetSection(AuthOptions.SectionName + ":RegistrationKeys").Get<string[]>() ?? [];
-if (!builder.Environment.IsDevelopment() && !registrationKeys.Any(key => !string.IsNullOrWhiteSpace(key)))
-  throw new InvalidOperationException("Aers:Auth:RegistrationKeys must contain at least one key outside the Development environment.");
+if (!builder.Environment.IsDevelopment() && !AuthOptionsValidator.IsValidOutsideDevelopment(registrationKeys))
+  throw new InvalidOperationException("Aers:Auth:RegistrationKeys must contain only non-placeholder keys of at least 32 characters outside Development.");
 
 // Enforce the request body limit from configuration (Protocol Spec section 1.2.1).
 var registrationLimits = builder.Configuration.GetSection(RegistrationLimitsOptions.SectionName).Get<RegistrationLimitsOptions>() ?? new RegistrationLimitsOptions();
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = registrationLimits.MaxBodyBytes);
+builder.WebHost.ConfigureKestrel(options =>
+{
+  options.Limits.MaxRequestBodySize = registrationLimits.MaxBodyBytes;
+  options.AddServerHeader = false;
+});
+
+var securityOptions = builder.Configuration.GetSection(SecurityOptions.SectionName).Get<SecurityOptions>() ?? new SecurityOptions();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+  options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+  options.ForwardLimit = 1;
+  options.KnownIPNetworks.Clear();
+  options.KnownProxies.Clear();
+  foreach (var proxy in securityOptions.TrustedProxies ?? [])
+  {
+    if (!SecurityOptionsValidator.TryParseNetwork(proxy, out var network))
+      throw new InvalidOperationException("Aers:Security:TrustedProxies contains an invalid CIDR value.");
+    options.KnownIPNetworks.Add(network);
+  }
+});
 
 // From API layer
 builder.Services.AddApiServices();
@@ -126,7 +146,10 @@ using (var purgeScope = app.Services.CreateScope())
   }
 }
 
-// First in the pipeline: the instance header must also be on the responses written by the exception handler (A88).
+app.UseForwardedHeaders();
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
+// First application-specific middleware: the instance header must also be on exception-handler responses (A88).
 app.UseMiddleware<InstanceHeaderMiddleware>();
 app.UseMiddleware<CorrelationIdMiddleware>();
 

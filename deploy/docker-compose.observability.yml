@@ -29,6 +29,11 @@ services:
       - redis-exporter
       - postgres-exporter
       - cadvisor
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
 
   grafana:
     image: grafana/grafana:12.1.0
@@ -47,6 +52,11 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
 
   jaeger:
     image: jaegertracing/all-in-one:1.72.0
@@ -56,15 +66,25 @@ services:
       SPAN_STORAGE_TYPE: memory
     ports:
       - "127.0.0.1:16686:16686"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
 
   redis-exporter:
     image: oliver006/redis_exporter:v1.80.1
     restart: unless-stopped
     environment:
       REDIS_ADDR: redis://redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in deploy/.env}
     depends_on:
       - redis
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.17.1
@@ -75,6 +95,11 @@ services:
       DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}
     depends_on:
       - postgres
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:v0.52.1

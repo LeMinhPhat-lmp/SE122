@@ -33,6 +33,8 @@ command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }
 
 PG="${AERS_PG_CONTAINER:-$(find_container postgres)}"
 REDIS="${AERS_REDIS_CONTAINER:-$(find_container redis)}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-$(sed -n 's/^REDIS_PASSWORD=//p' "$ROOT/deploy/.env" 2>/dev/null | head -n 1)}"
+[ -z "$REDIS" ] || [ -n "$REDIS_PASSWORD" ] || { echo "REDIS_PASSWORD is required to inspect the protected Redis container" >&2; exit 2; }
 DOMAIN="man$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 WORK="$(mktemp -d)"
 PIDS=()
@@ -41,7 +43,7 @@ FAILED=0
 dotnet build "$ROOT/src/AERS.HubProbe" -v q -nologo >/dev/null
 probe() { dotnet "$ROOT/src/AERS.HubProbe/bin/Debug/net10.0/AERS.HubProbe.dll" "$@" 2>&1 | redact; }
 sql() { docker exec "$PG" psql -U aers -d aers -At -c "$1"; }
-rediscli() { docker exec "$REDIS" redis-cli "$@"; }
+rediscli() { docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" "$REDIS" redis-cli "$@"; }
 have_sql() { [ -n "$PG" ]; }
 
 cleanup() {

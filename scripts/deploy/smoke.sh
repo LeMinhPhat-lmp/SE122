@@ -37,6 +37,8 @@ for tool in docker curl sed grep sort wc; do
 done
 
 TEMP_ENV=""
+TEMP_BODY=""
+RESPONSE_FILE=""
 COMPOSE=(docker compose -f "$ROOT/deploy/docker-compose.yml")
 if [ "$DEMO" = true ]; then
   COMPOSE+=(-f "$ROOT/deploy/docker-compose.demo.yml")
@@ -52,6 +54,7 @@ else
   {
     echo "AERS_REGISTRATION_KEY=$REGISTRATION_KEY"
     echo "POSTGRES_PASSWORD=smoke-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    echo "REDIS_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   } > "$TEMP_ENV"
   COMPOSE+=(--env-file "$TEMP_ENV")
 fi
@@ -69,6 +72,8 @@ cleanup() {
     "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   [ -z "$TEMP_ENV" ] || rm -f "$TEMP_ENV"
+  [ -z "$TEMP_BODY" ] || rm -f "$TEMP_BODY"
+  [ -z "$RESPONSE_FILE" ] || rm -f "$RESPONSE_FILE"
   if [ "$code" -eq 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL (exit $code)" >&2; fi
 }
 trap cleanup EXIT
@@ -102,6 +107,28 @@ until [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$LB_URL/health" 
   [ "$SECONDS" -lt "$deadline" ] || fail "no AERS instance answered /health with 200 within 180 s"
   sleep 2
 done
+
+step "verify response headers and a safe 413 body"
+HEADERS="$(curl -sS -D - -o /dev/null "$LB_URL/health")"
+printf '%s' "$HEADERS" | grep -qi '^X-Content-Type-Options: nosniff' || fail "nosniff response header is missing"
+printf '%s' "$HEADERS" | grep -qi '^Cache-Control: no-store' || fail "no-store response header is missing"
+SERVER_HEADER="$(printf '%s' "$HEADERS" | sed -n 's/^[Ss]erver: *//p' | tr -d '\r' | head -n 1)"
+if printf '%s' "$SERVER_HEADER" | grep -Eqi 'nginx/[0-9]|Kestrel'; then
+  fail "the server response exposes a product version: $SERVER_HEADER"
+fi
+TEMP_BODY="$(mktemp)"
+RESPONSE_FILE="$(mktemp)"
+head -c 1048577 /dev/zero > "$TEMP_BODY"
+STATUS="$(curl -sS -o "$RESPONSE_FILE" -w '%{http_code}' -X POST "$LB_URL/agents/register" \
+  -H "X-Registration-Key: $REGISTRATION_KEY" -H 'Content-Type: application/json' --data-binary "@$TEMP_BODY")"
+[ "$STATUS" = "413" ] || fail "oversized request returned HTTP $STATUS (expected 413)"
+if grep -Eqi 'Exception|Kestrel|nginx/[0-9]' "$RESPONSE_FILE"; then
+  fail "oversized request response contains exception details or a server version"
+fi
+rm -f "$TEMP_BODY" "$RESPONSE_FILE"
+TEMP_BODY=""
+RESPONSE_FILE=""
+echo "PASS: global headers are present and an oversized request receives a sanitized 413"
 
 step "register an agent through the load balancer"
 DOMAIN="smoke$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"

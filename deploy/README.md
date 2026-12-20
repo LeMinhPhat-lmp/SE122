@@ -19,7 +19,8 @@ agents ──► lb (nginx, :8080) ──► aers-1 ─┐
 
 ```bash
 cp deploy/.env.example deploy/.env
-# edit deploy/.env: set AERS_REGISTRATION_KEY (for example `openssl rand -base64 32`) and POSTGRES_PASSWORD
+# edit deploy/.env: set AERS_REGISTRATION_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD and GRAFANA_ADMIN_PASSWORD
+# generate AERS_REGISTRATION_KEY with `openssl rand -base64 32` and REDIS_PASSWORD with `openssl rand -hex 32`
 
 docker compose -f deploy/docker-compose.yml up --build -d     # build the image and start everything
 docker compose -f deploy/docker-compose.yml ps                # every long-running service should become "healthy"
@@ -27,7 +28,9 @@ docker compose -f deploy/docker-compose.yml down              # stop, keep the P
 docker compose -f deploy/docker-compose.yml down -v           # stop and delete the data (clean slate)
 ```
 
-Compose refuses to start while `AERS_REGISTRATION_KEY` or `POSTGRES_PASSWORD` is empty. `deploy/.env` is git-ignored.
+Compose refuses to start while `AERS_REGISTRATION_KEY`, `POSTGRES_PASSWORD` or `REDIS_PASSWORD` is empty. `deploy/.env` is git-ignored.
+Redis requires authentication and uses a bounded 256 MiB `allkeys-lru` cache. The AERS instances, migrator and load balancer run
+read-only with dropped Linux capabilities and no-new-privileges; writable temporary paths use tmpfs.
 The containers run with `ASPNETCORE_ENVIRONMENT=Production`: the host also refuses to start without a registration key (decision A10),
 and migrations are applied only by the `migrator` service (decisions A9, A87).
 

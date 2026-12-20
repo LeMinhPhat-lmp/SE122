@@ -51,6 +51,7 @@ public static class DependencyInjection
     services.AddSingleton<IInstanceLiveness, RedisInstanceLiveness>();
     services.AddScoped<IConnectionRegistry, RedisConnectionRegistry>();
     services.AddScoped<IRateLimiter, RedisRateLimiter>();
+    services.AddSingleton<IAuthFailureThrottle, RedisAuthFailureThrottle>();
     services.AddScoped<ITaskRuntimeStateStore, RedisTaskRuntimeStateStore>();
     services.AddScoped<IDisconnectTracker, RedisDisconnectTracker>();
     services.AddSingleton<IConnectionTerminator, RedisConnectionTerminator>();

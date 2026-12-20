@@ -16,11 +16,14 @@ public sealed class ApiKeyAuthenticationHandler(
   IApiKeyService apiKeyService,
   IUnitOfWork unitOfWork,
   AuthFailureLogLimiter logLimiter,
-  IAersMetrics metrics) : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter, metrics)
+  IAersMetrics metrics,
+  Application.Interfaces.Security.IAuthFailureThrottle authFailureThrottle,
+  Application.Logging.DependencyLogLimiter dependencyLogLimiter)
+  : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter, metrics, authFailureThrottle, dependencyLogLimiter)
 {
   public const string HeaderName = "X-Api-Key";
 
-  protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+  protected override async Task<AuthenticateResult> HandleCredentialAuthenticationAsync()
   {
     if (!Request.Headers.TryGetValue(HeaderName, out var header))
     {

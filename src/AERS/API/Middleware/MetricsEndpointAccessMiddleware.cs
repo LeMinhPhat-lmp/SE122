@@ -5,7 +5,9 @@ public sealed class MetricsEndpointAccessMiddleware(RequestDelegate next, bool e
   public async Task InvokeAsync(HttpContext context)
   {
     if (string.Equals(context.Request.Path.Value, path, StringComparison.OrdinalIgnoreCase)
-      && (!enabled || context.Request.Headers.ContainsKey("X-Forwarded-For")))
+      && (!enabled
+        || context.Request.Headers.ContainsKey("X-Forwarded-For")
+        || context.Request.Headers.ContainsKey("X-Original-For")))
     {
       context.Response.StatusCode = StatusCodes.Status404NotFound;
       return;

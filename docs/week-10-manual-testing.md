@@ -8,9 +8,11 @@ contract to verify, and record real output under `note/<run>/` or in the report.
 ## Setup (once)
 
 ```bash
-cp deploy/.env.example deploy/.env      # set AERS_REGISTRATION_KEY and POSTGRES_PASSWORD (compose refuses an empty key)
+cp deploy/.env.example deploy/.env      # set AERS_REGISTRATION_KEY, POSTGRES_PASSWORD and REDIS_PASSWORD
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml --env-file deploy/.env up --build -d
 docker compose -f deploy/docker-compose.yml ps          # migrator: exited (0); aers-1, aers-2, lb: healthy/running
+export REDIS_PASSWORD="$(sed -n 's/^REDIS_PASSWORD=//p' deploy/.env)"
+docker compose --env-file deploy/.env exec -e REDISCLI_AUTH="$REDIS_PASSWORD" redis redis-cli --scan --pattern 'aers:conn:*'
 
 export AERS__BaseUrl=http://localhost:8080/
 export AERS__RegistrationKey=<AERS_REGISTRATION_KEY of deploy/.env>

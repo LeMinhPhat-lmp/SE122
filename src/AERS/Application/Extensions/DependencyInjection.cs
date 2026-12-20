@@ -51,6 +51,11 @@ public static class DependencyInjection
   public static IServiceCollection AddApplicationOptions(this IServiceCollection services, IConfiguration configuration)
   {
     services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
+    services.AddSingleton<IValidateOptions<SecurityOptions>, SecurityOptionsValidator>();
+    services
+      .AddOptions<SecurityOptions>()
+      .Bind(configuration.GetSection(SecurityOptions.SectionName))
+      .ValidateOnStart();
     services.AddOptions<RegistrationLimitsOptions>().Bind(configuration.GetSection(RegistrationLimitsOptions.SectionName));
     services
       .AddOptions<AersPolicyOptions>()

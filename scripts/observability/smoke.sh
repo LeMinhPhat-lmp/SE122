@@ -58,6 +58,7 @@ else
   {
     printf 'AERS_REGISTRATION_KEY=smoke-%s\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
     printf 'POSTGRES_PASSWORD=smoke-%s\n' "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    printf 'REDIS_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
     printf 'GRAFANA_ADMIN_PASSWORD=smoke-%s\n' "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   } > "$TEMP_ENV"
   chmod 600 "$TEMP_ENV"
@@ -70,8 +71,8 @@ env_value() {
 
 REGISTRATION_KEY="$(env_value AERS_REGISTRATION_KEY)"
 GRAFANA_PASSWORD="$(env_value GRAFANA_ADMIN_PASSWORD)"
-if [ -z "$REGISTRATION_KEY" ] || [ -z "$GRAFANA_PASSWORD" ] || [ -z "$(env_value POSTGRES_PASSWORD)" ]; then
-  echo "FAIL: deploy/.env must set AERS_REGISTRATION_KEY, POSTGRES_PASSWORD, and GRAFANA_ADMIN_PASSWORD" >&2
+if [ -z "$REGISTRATION_KEY" ] || [ -z "$GRAFANA_PASSWORD" ] || [ -z "$(env_value POSTGRES_PASSWORD)" ] || [ -z "$(env_value REDIS_PASSWORD)" ]; then
+  echo "FAIL: deploy/.env must set AERS_REGISTRATION_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD, and GRAFANA_ADMIN_PASSWORD" >&2
   exit 2
 fi
 
@@ -125,8 +126,10 @@ if ! AERS__RegistrationKey="$REGISTRATION_KEY" "${DOTNET[@]}" run \
 fi
 
 step "verify every configured Prometheus target is up"
-curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" > "$WORK/targets.json"
-python3 - "$WORK/targets.json" <<'PY'
+deadline=$((SECONDS + 40))
+while true; do
+  curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" > "$WORK/targets.json"
+  if python3 - "$WORK/targets.json" <<'PY'
 import json
 import sys
 
@@ -136,10 +139,30 @@ jobs = {target["labels"].get("job") for target in targets}
 down = [target for target in targets if target.get("health") != "up"]
 aers = [target for target in targets if target["labels"].get("job") == "aers"]
 missing = expected - jobs
-if missing or down or len(aers) < 2:
-    print(f"missing jobs={sorted(missing)}, AERS targets={len(aers)}, down={[(t['labels'].get('job'), t['scrapeUrl'], t.get('health')) for t in down]}", file=sys.stderr)
-    raise SystemExit(1)
+if not missing and not down and len(aers) >= 2:
+    raise SystemExit(0)
 PY
+  then
+    break
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    python3 - "$WORK/targets.json" <<'PY'
+import json
+import sys
+
+targets = json.load(open(sys.argv[1], encoding="utf-8"))["data"]["activeTargets"]
+expected = {"aers", "redis-exporter", "postgres-exporter", "cadvisor", "prometheus"}
+jobs = {target["labels"].get("job") for target in targets}
+down = [target for target in targets if target.get("health") != "up"]
+aers = [target for target in targets if target["labels"].get("job") == "aers"]
+missing = expected - jobs
+print(f"missing jobs={sorted(missing)}, AERS targets={len(aers)}, down={[(t['labels'].get('job'), t['scrapeUrl'], t.get('health')) for t in down]}", file=sys.stderr)
+raise SystemExit(1)
+PY
+    fail "Prometheus targets did not become healthy within 40 seconds"
+  fi
+  sleep 2
+done
 
 step "verify AERS task metrics were recorded"
 deadline=$((SECONDS + 30))
@@ -191,16 +214,24 @@ if not expected <= uids:
 PY
 
 step "verify Jaeger has a trace containing at least three spans"
-curl -fsS -G --data-urlencode 'service=aers' --data-urlencode 'lookback=1h' --data-urlencode 'limit=100' \
-  "$JAEGER_URL/api/traces" > "$WORK/traces.json"
-python3 - "$WORK/traces.json" <<'PY'
+deadline=$((SECONDS + 30))
+while true; do
+  curl -fsS -G --data-urlencode 'service=aers' --data-urlencode 'lookback=1h' --data-urlencode 'limit=100' \
+    "$JAEGER_URL/api/traces" > "$WORK/traces.json"
+  if python3 - "$WORK/traces.json" <<'PY'
 import json
 import sys
 
 traces = json.load(open(sys.argv[1], encoding="utf-8")).get("data", [])
-if max((len(trace.get("spans", [])) for trace in traces), default=0) < 3:
-    raise SystemExit("Jaeger did not return a trace with at least three spans")
+if max((len(trace.get("spans", [])) for trace in traces), default=0) >= 3:
+    raise SystemExit(0)
 PY
+  then
+    break
+  fi
+  [ "$SECONDS" -lt "$deadline" ] || fail "Jaeger did not return a trace with at least three spans within 30 seconds"
+  sleep 2
+done
 
 step "verify the application and load balancer both hide /metrics"
 APP_METRICS_STATUS="$("${COMPOSE[@]}" exec -T aers-1 bash -c \

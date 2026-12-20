@@ -32,6 +32,7 @@ public sealed class AgentHub(
   IHostApplicationLifetime applicationLifetime,
   IOptions<InstanceOptions> instanceOptions,
   DependencyLogLimiter dependencyLogLimiter,
+  HubMessageThrottle hubMessageThrottle,
   TimeProvider timeProvider,
   IAersMetrics metrics,
   ILogger<AgentHub> logger) : Hub
@@ -42,6 +43,19 @@ public sealed class AgentHub(
   /// </summary>
   public async Task<EnvelopeAck> Send(TaskEnvelope envelope)
   {
+    var throttle = hubMessageThrottle.TryAcquire(Context.ConnectionId);
+    if (!throttle.Allowed)
+    {
+      metrics.TryRecord(meter => meter.RecordThrottleRejection("hub"));
+      if (throttle.FirstRejection)
+        LogEvents.HubThrottled(logger);
+      if (throttle.AbortConnection)
+        Context.Abort();
+      else if (throttle.FirstRejection)
+        _ = AbortIfContinuouslyThrottledAsync(Context.ConnectionId, Context);
+      return new EnvelopeAck(false, null, null, new ErrorPayload(ErrorCodes.RateLimited, "The hub message rate limit was exceeded."));
+    }
+
     var request = Context.GetHttpContext()?.Request;
     var correlationId = CorrelationIdNormalizer.Normalize(
       envelope?.CorrelationId,
@@ -163,6 +177,7 @@ public sealed class AgentHub(
 
   public override async Task OnDisconnectedAsync(Exception? exception)
   {
+    hubMessageThrottle.Remove(Context.ConnectionId);
     if (Context.User!.ToAgentContext().AgentId is { } agentId)
     {
       using var agentScope = logger.BeginScope(new Dictionary<string, object?>
@@ -204,4 +219,17 @@ public sealed class AgentHub(
     TaskMessageTypes.Ack => "ack",
     _ => null
   };
+
+  private async Task AbortIfContinuouslyThrottledAsync(string connectionId, HubCallerContext context)
+  {
+    try
+    {
+      await Task.Delay(TimeSpan.FromSeconds(5), timeProvider, context.ConnectionAborted);
+      if (hubMessageThrottle.IsContinuouslyThrottled(connectionId))
+        context.Abort();
+    }
+    catch (OperationCanceledException)
+    {
+    }
+  }
 }

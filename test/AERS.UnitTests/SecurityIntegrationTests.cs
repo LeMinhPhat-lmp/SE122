@@ -618,7 +618,9 @@ public sealed class SecurityIntegrationTests(DiscoveryIntegrationFixture fixture
   public async Task IT_W8_27_AuthenticationFailuresAreSafelyLogged()
   {
     var logs = new CapturingLoggerProvider();
-    using var variant = fixture.CreateVariant(configureLogging: logging => logging.AddProvider(logs));
+    using var variant = fixture.CreateVariant(
+      new Dictionary<string, string?> { ["Aers:Security:AuthThrottle:Enabled"] = "false" },
+      configureLogging: logging => logging.AddProvider(logs));
     var secret = "aers_" + "SECRETKEYVALUESECRETKEYVALUESECRETKEYVAL";
     var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
     var auditBefore = await AuditCountAsync(variant);

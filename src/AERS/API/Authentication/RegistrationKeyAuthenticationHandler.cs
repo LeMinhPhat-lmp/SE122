@@ -17,11 +17,14 @@ public sealed class RegistrationKeyAuthenticationHandler(
   UrlEncoder encoder,
   IRegistrationKeyValidator registrationKeyValidator,
   AuthFailureLogLimiter logLimiter,
-  IAersMetrics metrics) : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter, metrics)
+  IAersMetrics metrics,
+  Application.Interfaces.Security.IAuthFailureThrottle authFailureThrottle,
+  Application.Logging.DependencyLogLimiter dependencyLogLimiter)
+  : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter, metrics, authFailureThrottle, dependencyLogLimiter)
 {
   public const string HeaderName = "X-Registration-Key";
 
-  protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+  protected override Task<AuthenticateResult> HandleCredentialAuthenticationAsync()
   {
     if (!Request.Headers.TryGetValue(HeaderName, out var header))
     {

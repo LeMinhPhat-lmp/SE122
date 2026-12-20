@@ -39,7 +39,7 @@ capture_compose_api_logs() {
   command -v docker >/dev/null 2>&1 || return 0
   services="$(docker compose -f "$compose_file" ps --status running --services 2>/dev/null)" || return 0
   grep -Fxq aers-1 <<<"$services" && grep -Fxq aers-2 <<<"$services" || return 0
-  published_port="$(docker compose -f "$compose_file" port lb 80 2>/dev/null | sed -nE 's/.*:([0-9]+)$/\1/p' | head -n 1)"
+  published_port="$(docker compose -f "$compose_file" port lb 8080 2>/dev/null | sed -nE 's/.*:([0-9]+)$/\1/p' | head -n 1)"
   base_port="$(python3 -c 'from urllib.parse import urlparse; import sys; parsed=urlparse(sys.argv[1]); print(parsed.port or (443 if parsed.scheme == "https" else 80))' "$BASE_URL")"
   [ -n "$published_port" ] && [ "$published_port" = "$base_port" ] || return 0
 

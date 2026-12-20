@@ -10,7 +10,7 @@ Hướng dẫn này dùng monitoring stack tùy chọn của AERS. Stack không 
    cp deploy/.env.example deploy/.env
    ```
 
-   Bắt buộc có `AERS_REGISTRATION_KEY`, `POSTGRES_PASSWORD` và `GRAFANA_ADMIN_PASSWORD`. `REDIS_PASSWORD` được exporter đọc nếu có; Compose hiện cho phép để trống cho đến khi T-05 bật xác thực Redis.
+   Bắt buộc có `AERS_REGISTRATION_KEY`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` và `GRAFANA_ADMIN_PASSWORD`. Tạo `REDIS_PASSWORD` bằng `openssl rand -hex 32`; Redis và exporter đều dùng cùng mật khẩu.
 
 2. Khởi động base stack, cấu hình demo (cần cho demo đệ quy) và monitoring override:
 

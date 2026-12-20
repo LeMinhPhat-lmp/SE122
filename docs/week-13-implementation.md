@@ -120,13 +120,13 @@ Task spans use `ActivitySource("Aers")`: `task.create`, `task.dispatch`, `task.r
 
 ## T-04 — Monitoring stack
 
-Added `deploy/docker-compose.observability.yml` as an optional layer over the base and demo Compose files. It pins Prometheus `v3.5.0`, Grafana `12.1.0`, Jaeger all-in-one `1.72.0`, Redis exporter `v1.80.1`, PostgreSQL exporter `v0.17.1`, and cAdvisor `v0.52.1`. Grafana, Prometheus and Jaeger UI bind only to `127.0.0.1`; exporter and OTLP ports are internal. Grafana requires `GRAFANA_ADMIN_PASSWORD` and disables anonymous access. Redis exporter reads `REDIS_PASSWORD` if set, defaulting to empty while the base Redis service remains unauthenticated.
+Added `deploy/docker-compose.observability.yml` as an optional layer over the base and demo Compose files. It pins Prometheus `v3.5.0`, Grafana `12.1.0`, Jaeger all-in-one `1.72.0`, Redis exporter `v1.80.1`, PostgreSQL exporter `v0.17.1`, and cAdvisor `v0.52.1`. Grafana, Prometheus and Jaeger UI bind only to `127.0.0.1`; exporter and OTLP ports are internal. Grafana requires `GRAFANA_ADMIN_PASSWORD` and disables anonymous access. Redis and its exporter both require `REDIS_PASSWORD`.
 
 Prometheus scrapes AERS every five seconds and other targets every 15 seconds. AERS targets are file-discovered from `deploy/observability/targets/aers.json` (default: `aers-1` and `aers-2`) so absent scale-out instances do not create alert noise. The stack provisions Prometheus, three stable-UID Grafana dashboards, and all ten A103 alert rules. `external-metrics.txt` documents the third-party and ASP.NET Core/.NET runtime series used by dashboards.
 
 `scripts/observability/check-dashboards.py` checks every dashboard and alert expression against the generated AERS catalog and external metric allowlist; `test_check_dashboards.py` covers valid expressions, unknown names, and malformed JSON. `scripts/observability/validate.sh` runs this validator plus `promtool check rules` and `promtool check config` in the immutable Prometheus image `prom/prometheus@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996`. The evidence-level-9 smoke script starts the three Compose files, runs `aers demo recursive --act 3`, and verifies targets, task metrics, Grafana dashboards, a Jaeger trace with at least three spans, and the load-balancer `/metrics` 404.
 
-The Vietnamese operations guide is [docs/final/10-Monitoring-Guide.md](final/10-Monitoring-Guide.md). The existing Nginx configuration already returns 404 for `/metrics`, contrary to the T-04 note that this rule is waiting on T-05; smoke verifies the behavior that exists rather than reporting it as skipped. The AERS base Compose currently has no Redis password; the exporter uses the T-05 `REDIS_PASSWORD` setting when provided.
+The Vietnamese operations guide is [docs/final/10-Monitoring-Guide.md](final/10-Monitoring-Guide.md). The existing Nginx configuration returns 404 for `/metrics`; smoke verifies that behavior.
 
 Verify with:
 
@@ -137,3 +137,45 @@ scripts/observability/smoke.sh
 ```
 
 Use `scripts/observability/smoke.sh --no-build` when `aers/api:local` is already available and the Docker build's external package restore is blocked.
+
+## T-05 — Security hardening
+
+### Existing controls retained (Week 8)
+
+| Control | Implementation |
+|---|---|
+| API-key hashing at rest | `Infrastructure/Security/ApiKeyService.cs` |
+| Constant-time registration-key comparison | `Infrastructure/Security/RegistrationKeyValidator.cs` |
+| Agent identity derived from the credential | `API/Authentication/ApiKeyAuthenticationHandler.cs` |
+| Domain access policy | `Application/Policies/DomainAccessPolicy.cs` |
+| Task ownership/participant checks | `Application/Features/TaskService.cs` |
+| Per-agent task rate limiting | `Infrastructure/Runtime/RedisRateLimiter.cs` |
+| Credential revocation and active-credential lookup | `Application/Features/AgentRegistryService.cs`, `Infrastructure/Persistences/Repositories/AgentCredentialRepository.cs` |
+| HTTP request-body ceiling | `API/Program.cs`, `Application/Options/RegistrationLimitsOptions.cs` |
+| Authentication warning limiter | `API/Authentication/AuthFailureLogLimiter.cs` |
+
+### Implemented controls
+
+Authentication failures are counted in Redis per forwarded client IP and fixed window before another credential evaluation. Successful authentication does not reset the count; Redis outages fail open and are reported through the existing dependency limiter. The base handler serves both REST and hub authentication, returning `429 RATE_LIMITED` with `Retry-After`, the auth throttle metrics and the rate-limited `auth.throttled` event. `Aers:Security:AuthThrottle` is validated on startup.
+
+`ForwardedHeaders` is the first application middleware, accepts one hop, and trusts only the configured CIDR networks. Kestrel omits its server header; every response adds `nosniff` and `no-store`. Model-binding exception text is replaced with a generic client error, and the existing exception classifier returns fixed safe messages. Outside Development, registration keys must be at least 32 characters and not one of the known placeholders. Connection strings are not added to application log events.
+
+`HubMessageThrottle` is a bounded, singleton token bucket keyed by SignalR connection ID. Every `Send` envelope passes through it before dispatch. It emits `RATE_LIMITED` acknowledgements, metrics and a first-rejection `hub.throttled` event, aborts a continuously saturated connection after five seconds, and removes state in `OnDisconnectedAsync`.
+
+The base Compose requires a Redis password and the exporter uses the same value. AERS instances, migrator, Redis, Nginx and supported monitoring services drop Linux capabilities, disallow privilege escalation, and use read-only filesystems with writable temporary paths on tmpfs where needed. PostgreSQL retains its image defaults: a proof run with `cap_drop: [ALL]` and a read-only root filesystem failed in its entrypoint while chmod/chowning data and switching to the `postgres` user. cAdvisor remains privileged because it reads host-level container and kernel state. Nginx limits registration to 5 requests/second plus a burst of 10, other API routes to 50/second plus a burst of 100, and hub connections to 100 per client IP. It also caps request bodies at 1 MiB, hides server/version and `X-Powered-By` headers, and retains `proxy_next_upstream off` for hubs.
+
+### Schema-risk evidence → mitigation
+
+| Risk | Evidence and mitigation |
+|---|---|
+| Remote `$ref` / `$dynamicRef` could trigger remote or file resolution. | The previous registration path checked only the Draft 2020-12 metaschema and did not impose a reference policy. `SecurityHardeningTests.SchemaRegistrationRejectsRemoteRefsAndReportsTheirJsonPointer`, the file-reference case, and the integration registration test cover HTTP/file references. Registration now rejects any non-`#` reference at its JSON Pointer. |
+| Catastrophic `pattern` can occupy a request thread. | The previous input validator called `Evaluate` synchronously with no time budget. `SecurityHardeningTests.CatastrophicRegexHasABoundedValidationTime` uses `^(a|aa)+$` and a failing 70-character input; it now returns `schema validation timed out` through `WaitAsync` with the configured 2000 ms budget. Patterns and `patternProperties` keys longer than 256 characters are rejected at registration. |
+| A 10,000-level schema can consume parser/evaluator stack or CPU. | The proof constructs a `JsonDocument` with 10,000 object levels; registration rejects it before metaschema evaluation. Schema nesting is capped at 32. |
+| A 10,000-level task input/output can consume validation resources. | The proof validates the same deep instance directly and observes rejection before schema evaluation. Input/output nesting is capped at 64; the output path retains its existing best-effort reporting behavior. |
+| Large `enum` and `required` arrays might be expensive even under the configured schema size ceiling. | A valid schema with 6,000 enum values and 1,000 required properties is serialized below the existing 65,536-byte cap and evaluates successfully. No separate array-count cap was justified; schema evaluation remains subject to `SchemaValidationTimeoutMs` (default 2000, maximum 2000). |
+
+### Verification
+
+`mise exec -- dotnet build src/AERS/API/API.csproj --nologo -warnaserror` passed with 0 warnings. The focused hardening unit tests passed 15/15; Docker-backed integration tests passed 4/4 (auth throttling with forwarded client IPs, hub flood acknowledgement, remote-reference rejection, and safe malformed/model-binding errors). The merged base/demo/observability Compose configuration validated. The isolated deployment smoke passed, including authenticated Redis health, response headers, an oversized-request 413, round-robin distribution and instance failover. The monitoring smoke passed with all Prometheus targets, dashboards, task metrics, Jaeger trace export and both `/metrics` access checks.
+
+The manual evidence script now authenticates `redis-cli` using `REDIS_PASSWORD`; smoke/drill scripts generate short-lived Redis credentials when no `deploy/.env` exists. Never print or log the Redis password.
