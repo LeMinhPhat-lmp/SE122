@@ -20,6 +20,7 @@ directory = sys.argv[1]
 failed = False
 totals = {"files": 0, "json": 0, "startuml": 0}
 
+# Scan only current documents in this directory; docs/archive is read-only history.
 for path in sorted(glob.glob(os.path.join(directory, "*.md"))):
     name = os.path.basename(path)
     text = open(path, encoding="utf-8").read()

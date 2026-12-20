@@ -1,4 +1,5 @@
 using System.Text;
+using System.Reflection;
 using AERS.AgentClient;
 using AERS.AgentConsole.Commands;
 using AERS.AgentConsole.Demo;
@@ -27,6 +28,13 @@ internal static class ConsoleApp
     var errWriter = stderr ?? Console.Error;
     if (stdout is null)
       Console.OutputEncoding = new UTF8Encoding(false);
+
+    if (args is ["--version"])
+    {
+      var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+      outWriter.WriteLine(version ?? throw new InvalidOperationException("The assembly informational version is missing."));
+      return ExitCodes.Success;
+    }
 
     using var cancellation = new CancellationTokenSource();
     ConsoleCancelEventHandler onCancel = (_, eventArgs) =>

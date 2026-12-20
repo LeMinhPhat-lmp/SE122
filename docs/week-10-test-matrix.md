@@ -38,7 +38,7 @@ dotnet run --project tools/EvidenceReport -c Release -- --matrix --repo .
 
 | Id | What | How to run | Last known result |
 |---|---|---|---|
-| T1…T13 | Manual cases of `docs/week-07-manual-testing.md` | `scripts/evidence/manual-cases.sh` (level 4) | `note/<run>/04-manual-test-result.md`; `not run` without a run |
+| T1…T13 | Manual cases of `docs/archive/week-07-manual-testing.md` | `scripts/evidence/manual-cases.sh` (level 4) | `note/<run>/04-manual-test-result.md`; `not run` without a run |
 | S9-jobhunt | Registration and discovery of the four cards | level 3 | `note/<run>/03-agent-simulation-result.md` |
 | compose-smoke | Stack starts from clean, both instances answer | `scripts/deploy/smoke.sh` (level 5) | `note/<run>/05-compose-smoke-result.md` |
 | failure-drill | Kill instance, restart Redis, pause PostgreSQL, scale smoke | `scripts/chaos/run-drill.sh` (level 6) | `note/<run>/06-failure-drill-result.md` |

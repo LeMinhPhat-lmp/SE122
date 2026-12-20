@@ -406,10 +406,10 @@ Cập nhật sau lô gộp Tuần 10 + 11 + 12 (một người chịu trách nhi
 | Tuần | Nội dung kế hoạch | Trạng thái thực tế | Bằng chứng / ghi chú |
 |---|---|---|---|
 | 1–3 | Nghiên cứu, protocol, kiến trúc | Hoàn thành | Spec v1.0, Sequence Diagrams, Design Diagrams |
-| 4 | Agent Registry + Registration | Hoàn thành | `src/AERS/docs/week-04-implementation.md` |
-| 5 | Capability Discovery | Hoàn thành | `src/AERS/docs/week-05-implementation.md` |
-| 6 | Task Model + SignalR Relay | Hoàn thành | `src/AERS/docs/week-06-implementation.md` |
-| 7 | Async Task + State | Hoàn thành (gộp rate limit, depth/cycle, thu hồi kết nối, log xác thực của Tuần 8) | `src/AERS/docs/week-07-implementation.md`; ADR-W7-01…W8-04 |
+| 4 | Agent Registry + Registration | Hoàn thành | `docs/archive/week-04-implementation.md` |
+| 5 | Capability Discovery | Hoàn thành | `docs/archive/week-05-implementation.md` |
+| 6 | Task Model + SignalR Relay | Hoàn thành | `docs/archive/week-06-implementation.md` |
+| 7 | Async Task + State | Hoàn thành (gộp rate limit, depth/cycle, thu hồi kết nối, log xác thực của Tuần 8) | `docs/archive/week-07-implementation.md`; ADR-W7-01…W8-04 |
 | 8 | Authentication + Policy + Recursion | Hoàn thành phần server (gộp vào Tuần 7); kiểm thử bảo mật nằm trong các test `IT_W8_*` | `docs/week-10-test-matrix.md` |
 | 9 | Reference Agent Model | Hoàn thành: bốn Agent Card JobHunt đóng băng | `agents/jobhunt/` |
 | 10 | Dummy/Reference Agent chạy thật | Hoàn thành mã: `AERS.ReferenceAgents`, `AgentHost` (có `task.ack`), console `aers`, scenario runner thật | `docs/week-10-implementation.md`; chưa xác minh bằng một lần chạy lưu trong `note/` nếu thư mục này chưa có |

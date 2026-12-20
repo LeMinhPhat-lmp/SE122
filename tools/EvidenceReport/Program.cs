@@ -2,7 +2,7 @@ using EvidenceReport;
 
 // Usage:
 //   EvidenceReport --run-dir <note/yyyyMMdd-HHmmss>     writes the reports 00..07 into the run directory
-//   EvidenceReport --check-docs --repo <solution root>  fails (exit 1) when docs/*.md mention a test id that no test defines
+//   EvidenceReport --check-docs --repo <solution root>  fails (exit 1) when current docs/*.md mention an undefined test id (archive excluded)
 //   EvidenceReport --matrix --repo <solution root>      refreshes the generated catalog of docs/week-10-test-matrix.md
 static string? Option(string[] arguments, string name)
 {

@@ -123,7 +123,7 @@ public sealed class ArchitectureTests
   public void AllowList_IsLimitedToConfigurationAndDocs()
   {
     Assert.True(IsAllowed("appsettings.Development.json"));
-    Assert.True(IsAllowed("docs/week-07-demo.md"));
+    Assert.True(IsAllowed("docs/archive/week-07-demo.md"));
     Assert.False(IsAllowed("Policies/TaskPolicyEvaluator.cs"));
     Assert.False(IsAllowed("API.http"));
   }

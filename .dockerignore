@@ -6,3 +6,8 @@ note/
 TestResults/
 .aers-agents/
 **/*.user
+dist/
+deploy/.env
+deploy/.generated/
+loadtest/results/*
+!loadtest/results/final/

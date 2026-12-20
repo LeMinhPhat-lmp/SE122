@@ -89,7 +89,13 @@ fi
 if selected 4; then
   if [ "$SERVER_STATE" != running ]; then block 4 "server not reachable at $BASE_URL"
   elif [ -z "${AERS_REGISTRATION_KEY:-}" ]; then block 4 "AERS_REGISTRATION_KEY is not set"
-  else run_level 4 level-4-manual-scenarios.log "$SCRIPT_DIR/manual-cases.sh" --base-url "$BASE_URL"; fi
+  else
+    AERS_LEVEL_START="$(now_utc)"
+    AERS_EVIDENCE_RAW="$RAW"
+    export AERS_LEVEL_START AERS_EVIDENCE_RAW
+    run_level 4 level-4-manual-scenarios.log "$SCRIPT_DIR/manual-cases.sh" --base-url "$BASE_URL"
+    unset AERS_LEVEL_START AERS_EVIDENCE_RAW
+  fi
 fi
 
 # Levels 5 and 6 print one STEP marker from their exit code; the raw log keeps the full output of the script. A level whose

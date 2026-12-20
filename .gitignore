@@ -59,6 +59,11 @@ TestResult.xml
 nunit-*.xml
 tmp/
 .aers-agents/
+dist/
+deploy/.env
+deploy/.generated/
+loadtest/results/*
+!loadtest/results/final/
 
 # Evidence raw logs (commit summary reports under note/<run>/*.md and run-info.json if desired)
 note/*/evidence/raw/

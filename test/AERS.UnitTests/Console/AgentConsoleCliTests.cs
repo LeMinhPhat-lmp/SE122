@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using AERS.AgentClient;
 using AERS.AgentConsole.Cli;
@@ -64,6 +65,20 @@ public sealed class AgentConsoleCliTests
     var text = stdout.ToString();
     foreach (var command in new[] { "run", "discover", "call", "watch", "inspect", "scenario", "demo recursive" })
       Assert.Contains(command, text, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Version_PrintsAssemblyInformationalVersion()
+  {
+    using var stdout = new StringWriter();
+    using var stderr = new StringWriter();
+
+    var exit = await ConsoleApp.RunAsync(["--version"], stdout, stderr);
+    var version = typeof(ConsoleApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+
+    Assert.Equal(ExitCodes.Success, exit);
+    Assert.Equal(version + Environment.NewLine, stdout.ToString());
+    Assert.Empty(stderr.ToString());
   }
 
   [Theory]

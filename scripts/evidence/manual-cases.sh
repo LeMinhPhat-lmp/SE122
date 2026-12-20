@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Scripted manual cases T1-T13 (docs/week-07-manual-testing.md), driven through AERS.HubProbe.
+# Scripted manual cases T1-T13 (docs/archive/week-07-manual-testing.md), driven through AERS.HubProbe.
 #
 # Usage:  scripts/evidence/manual-cases.sh [--base-url URL] [--only T1,T5]
 # Env:    AERS_REGISTRATION_KEY (required), AERS_PG_CONTAINER / AERS_REDIS_CONTAINER (auto-detected by name when unset),
-#         AERS_API_LOG (optional path of the API log; enables the log-based checks of T12 and T13).
+#         AERS_API_LOG (optional API log path; Compose logs are captured automatically when the target is the Compose stack).
 # The API must run with: Aers__Tasks__DefaultTaskTimeoutSeconds=15 Aers__Tasks__TimeoutScanIntervalSeconds=2
 #                        Aers__Tasks__TargetDisconnectGraceSeconds=8
 # Output: "CASE Tn START|RESULT <PASS|FAIL|PARTIAL|BLOCKED> <reason>|END" markers and "EVIDENCE Tn <text>" lines on stdout.
@@ -15,6 +15,8 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 BASE_URL="${AERS_BASE_URL:-http://localhost:5161}"
+AERS_LEVEL_START="${AERS_LEVEL_START:-$(now_utc)}"
+export AERS_LEVEL_START
 ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,7 +46,7 @@ have_sql() { [ -n "$PG" ]; }
 
 cleanup() {
   for pid in "${PIDS[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done
-  for name in A B C; do
+  for name in A B C C2; do
     id_var="ID_$name"; key_var="KEY_$name"
     [ -n "${!id_var:-}" ] && curl -sS -o /dev/null -X DELETE "$BASE_URL/agents/${!id_var}" -H "X-Api-Key: ${!key_var}" || true
   done
@@ -188,20 +190,26 @@ case_T12() {
   evidence T12 "$bad of 30 wrong-key requests returned 401"
   [ "$bad" = 30 ] || { result T12 FAIL "not every wrong key was rejected"; return 0; }
   have_sql && [ "$(sql "select count(*) from audit_events")" != "$before" ] && { result T12 FAIL "audit_events changed"; return 0; }
+  capture_compose_api_logs
   if [ -n "${AERS_API_LOG:-}" ] && [ -f "$AERS_API_LOG" ]; then
-    lines=$(grep -c 'Authentication failed' "$AERS_API_LOG" || true); leaked=$(grep -c 'wrongwrongwrong' "$AERS_API_LOG" || true)
+    # T-02's JSON switch must update these shell patterns and ReportWriter.ManualCaseResults.
+    lines=$(grep -c 'Authentication failed:' "$AERS_API_LOG" || true); leaked=$(grep -c 'wrongwrongwrong' "$AERS_API_LOG" || true)
     evidence T12 "log lines: $lines, lines containing the key: $leaked"
-    if [ "$leaked" = 0 ]; then result T12 PASS "rate limited warnings, no key in the log"; else result T12 FAIL "key found in the log"; fi
+    if [ "$leaked" != 0 ]; then result T12 FAIL "key found in the log"
+    elif [ "$lines" -gt 0 ]; then result T12 PASS "authentication warning observed and no key in the log"
+    else result T12 FAIL "no authentication warning in the captured log"; fi
   else result T12 PARTIAL "responses and database verified; set AERS_API_LOG to verify the log lines"; fi
 }
 case_T13() {
-  read -r id key < <(register_agent "manual-typed" "$DOMAIN" typed); ID_C2="$id"; KEY_C2="$key"
-  serve_bg B t13 --behavior echo
-  out=$(probe call --url "$BASE_URL" --key "$KEY_A" --target "$ID_B" --capability echo --input '{"message":"hi"}' --wait 5 || true)
+  read -r id key < <(register_agent "manual-typed" "$DOMAIN" typed '{"type":"string"}'); ID_C2="$id"; KEY_C2="$key"
+  serve_bg C2 t13 --behavior echo
+  out=$(probe call --url "$BASE_URL" --key "$KEY_A" --target "$ID_C2" --capability typed --input '{"message":"hi"}' --wait 5 || true)
   evidence T13 "$(echo "$out" | tail -n 2 | tr '\n' ' ')"
-  curl -sS -o /dev/null -X DELETE "$BASE_URL/agents/$ID_C2" -H "X-Api-Key: $KEY_C2" || true
+  echo "$out" | grep -q '"status":"completed"' || { result T13 FAIL "typed task did not complete"; return 0; }
+  capture_compose_api_logs
   if [ -n "${AERS_API_LOG:-}" ] && [ -f "$AERS_API_LOG" ]; then
-    if grep -q 'violates the outputSchema' "$AERS_API_LOG"; then result T13 PASS "completed task and one outputSchema warning"; else result T13 FAIL "no outputSchema warning in the log"; fi
+    if grep -q 'violates the outputSchema' "$AERS_API_LOG"; then result T13 PASS "completed task and outputSchema warning"
+    else result T13 FAIL "no outputSchema warning in the captured log"; fi
   else result T13 PARTIAL "set AERS_API_LOG and register a capability whose outputSchema the echo output violates"; fi
 }
 
