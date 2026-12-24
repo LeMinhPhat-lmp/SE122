@@ -122,20 +122,20 @@ public sealed class RecordingHubClient : IAsyncDisposable
 
   // ---- raw wire operations ---------------------------------------------------------------------------------------------
 
-  public Task<JsonElement> SendEnvelopeAsync(string messageType, object payload) =>
-    transport.SendAsync(JsonSerializer.SerializeToElement(new { messageType, correlationId = (string?)null, payload }, Json));
+  public Task<JsonElement> SendEnvelopeAsync(string messageType, object payload, string? correlationId = null) =>
+    transport.SendAsync(JsonSerializer.SerializeToElement(new { messageType, correlationId, payload }, Json));
 
   public Task<JsonElement> SendRawAsync(JsonElement envelope) => transport.SendAsync(envelope);
 
   /// <summary>Sends task.create and returns the raw acknowledgement { accepted, taskId, status, error }.</summary>
-  public Task<JsonElement> CreateAsync(Guid targetAgentId, string capability, object? input = null, Guid? parentTaskId = null) =>
+  public Task<JsonElement> CreateAsync(Guid targetAgentId, string capability, object? input = null, Guid? parentTaskId = null, string? correlationId = null) =>
     SendEnvelopeAsync("task.create", new
     {
       targetAgentId,
       capability,
       input = input ?? new { },
       parentTaskId
-    });
+    }, correlationId);
 
   public Task<JsonElement> SendResultAsync(Guid taskId, string status, object? output, object? error) =>
     SendEnvelopeAsync("task.result", new { taskId, status, output, error });

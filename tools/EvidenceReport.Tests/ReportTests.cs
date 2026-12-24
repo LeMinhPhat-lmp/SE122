@@ -7,6 +7,43 @@ public sealed class ReportTests
 {
   private static readonly TrxSummary Clean = new(10, 7, 0, 3, new Dictionary<string, int> { [ReportWriter.SwitchSkipReason] = 3 }, []);
 
+  [Theory]
+  [InlineData(true, "PASS")]
+  [InlineData(false, "PARTIAL")]
+  public void Manual_report_resolves_T12_and_T13_from_compose_log(bool includeComposeLog, string expectedStatus)
+  {
+    var runDir = Path.Combine(Path.GetTempPath(), "manual-evidence-" + Guid.NewGuid().ToString("N"));
+    var raw = Path.Combine(runDir, "evidence", "raw");
+    var status = Path.Combine(runDir, "evidence", "status");
+    Directory.CreateDirectory(raw);
+    Directory.CreateDirectory(status);
+    try
+    {
+      File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "run-info.json"), Path.Combine(runDir, "run-info.json"));
+      File.WriteAllText(Path.Combine(raw, "level-4-manual-scenarios.log"), """
+        CASE T12 START
+        CASE T12 RESULT PARTIAL API log unavailable
+        CASE T12 END
+        CASE T13 START
+        CASE T13 RESULT PARTIAL API log unavailable
+        CASE T13 END
+        """);
+      if (includeComposeLog)
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "api-compose.log"), Path.Combine(raw, "api-compose.log"));
+      File.WriteAllText(Path.Combine(status, "level-4.exit"), "0");
+
+      ReportWriter.WriteAll(runDir);
+
+      var report = File.ReadAllText(Path.Combine(runDir, "04-manual-test-result.md"));
+      Assert.Contains($"| T12 | {expectedStatus} |", report);
+      Assert.Contains($"| T13 | {expectedStatus} |", report);
+    }
+    finally
+    {
+      Directory.Delete(runDir, recursive: true);
+    }
+  }
+
   [Fact]
   public void Unit_level_passes_only_when_every_skip_is_the_switch()
   {

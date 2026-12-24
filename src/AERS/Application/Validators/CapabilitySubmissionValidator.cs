@@ -4,6 +4,7 @@ using Application.Interfaces.Validation;
 using Application.Options;
 using FluentValidation;
 using Microsoft.Extensions.Options;
+using Application.Validation;
 
 namespace Application.Validators;
 
@@ -26,14 +27,26 @@ public sealed class CapabilitySubmissionValidator : AbstractValidator<Capability
       .Cascade(CascadeMode.Stop)
       .Must(schema => Encoding.UTF8.GetByteCount(schema.GetRawText()) <= maxSchemaBytes)
         .WithMessage($"'inputSchema' must be at most {maxSchemaBytes} bytes.")
-      .Must(schemaValidator.IsValidDraft202012Schema)
-        .WithMessage("'inputSchema' is not a valid JSON Schema Draft 2020-12 document.");
+      .Custom((schema, context) =>
+      {
+        var safetyErrors = JsonSchemaSafetyInspector.InspectSchema(schema);
+        foreach (var error in safetyErrors)
+          context.AddFailure(context.PropertyPath + error.Path, error.Message);
+        if (safetyErrors.Count == 0 && !schemaValidator.IsValidDraft202012Schema(schema))
+          context.AddFailure(context.PropertyPath, "'inputSchema' is not a valid JSON Schema Draft 2020-12 document.");
+      });
 
     RuleFor(entity => entity.OutputSchema)
       .Cascade(CascadeMode.Stop)
       .Must(schema => Encoding.UTF8.GetByteCount(schema.GetRawText()) <= maxSchemaBytes)
         .WithMessage($"'outputSchema' must be at most {maxSchemaBytes} bytes.")
-      .Must(schemaValidator.IsValidDraft202012Schema)
-        .WithMessage("'outputSchema' is not a valid JSON Schema Draft 2020-12 document.");
+      .Custom((schema, context) =>
+      {
+        var safetyErrors = JsonSchemaSafetyInspector.InspectSchema(schema);
+        foreach (var error in safetyErrors)
+          context.AddFailure(context.PropertyPath + error.Path, error.Message);
+        if (safetyErrors.Count == 0 && !schemaValidator.IsValidDraft202012Schema(schema))
+          context.AddFailure(context.PropertyPath, "'outputSchema' is not a valid JSON Schema Draft 2020-12 document.");
+      });
   }
 }

@@ -29,7 +29,7 @@
 1. Phần mã A-06 dùng `IRateLimiter` và `EvaluateRecursion` thuộc task B-01/B-02; bản của A được kèm theo để A-06 chạy được. Nếu B đã có bản riêng, giữ bản của B (chữ ký giống nhau).
 2. `IConnectionRegistry.UnbindAsync` đổi kiểu trả về từ `Task` sang `Task<bool>`.
 3. ADR-W8-05, W9-01, W9-03 không có trong thư mục ADR; chỉ ảnh hưởng phần B.
-4. Chưa có migration EF cho bảng `tasks`/`acknowledged_at` trong repo; phải sinh bằng `dotnet ef` (xem `docs/week-07-implementation.md`).
+4. Chưa có migration EF cho bảng `tasks`/`acknowledged_at` trong repo; phải sinh bằng `dotnet ef` (xem `docs/archive/week-07-implementation.md`).
 
 ## 4. Kiểm tra sau đồng bộ
 

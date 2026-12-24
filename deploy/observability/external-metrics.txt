@@ -1,0 +1,26 @@
+# Prometheus built-in target health.
+up
+
+# ASP.NET Core OpenTelemetry HTTP server duration (OpenTelemetry semantic convention).
+http_server_request_duration_seconds_*
+
+# cAdvisor container CPU, working-set memory, and network metrics.
+container_cpu_usage_seconds_total
+container_memory_working_set_bytes
+container_network_receive_bytes_total
+container_network_transmit_bytes_total
+
+# oliver006/redis_exporter metrics.
+redis_commands_processed_total
+redis_memory_used_bytes
+
+# prometheus-community/postgres_exporter metrics.
+pg_stat_activity_count
+pg_stat_database_xact_commit
+pg_stat_database_xact_rollback
+
+# OpenTelemetry .NET runtime metrics exposed by the AERS process.
+process_runtime_dotnet_gc_collections_total
+process_runtime_dotnet_gc_heap_size_bytes
+process_runtime_dotnet_thread_pool_queue_length
+process_runtime_dotnet_thread_pool_thread_count

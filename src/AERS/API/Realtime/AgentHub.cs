@@ -1,8 +1,11 @@
 using API.Authentication;
+using Application.Constants;
 using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Options;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -28,20 +31,78 @@ public sealed class AgentHub(
   IServiceScopeFactory scopeFactory,
   IHostApplicationLifetime applicationLifetime,
   IOptions<InstanceOptions> instanceOptions,
+  DependencyLogLimiter dependencyLogLimiter,
+  HubMessageThrottle hubMessageThrottle,
   TimeProvider timeProvider,
+  IAersMetrics metrics,
   ILogger<AgentHub> logger) : Hub
 {
   /// <summary>
   /// Client to server. The token is deliberately not Context.ConnectionAborted: a caller that disconnects in the middle of a
   /// task.create must not leave a task half-created (inserted but never dispatched).
   /// </summary>
-  public Task<EnvelopeAck> Send(TaskEnvelope envelope) =>
-    messageService.HandleAsync(envelope, Context.User!.ToAgentContext(), CancellationToken.None);
+  public async Task<EnvelopeAck> Send(TaskEnvelope envelope)
+  {
+    var throttle = hubMessageThrottle.TryAcquire(Context.ConnectionId);
+    if (!throttle.Allowed)
+    {
+      metrics.TryRecord(meter => meter.RecordThrottleRejection("hub"));
+      if (throttle.FirstRejection)
+        LogEvents.HubThrottled(logger);
+      if (throttle.AbortConnection)
+        Context.Abort();
+      else if (throttle.FirstRejection)
+        _ = AbortIfContinuouslyThrottledAsync(Context.ConnectionId, Context);
+      return new EnvelopeAck(false, null, null, new ErrorPayload(ErrorCodes.RateLimited, "The hub message rate limit was exceeded."));
+    }
+
+    var request = Context.GetHttpContext()?.Request;
+    var correlationId = CorrelationIdNormalizer.Normalize(
+      envelope?.CorrelationId,
+      request?.Headers["X-Api-Key"].FirstOrDefault(),
+      request?.Headers["X-Registration-Key"].FirstOrDefault());
+    var agent = Context.User!.ToAgentContext();
+    var properties = new Dictionary<string, object?>
+    {
+      ["CorrelationId"] = correlationId,
+      ["ConnectionId"] = Context.ConnectionId,
+      ["CallerAgentId"] = agent.AgentId,
+      ["MessageType"] = envelope is not null && TaskMessageTypes.All.Contains(envelope.MessageType) ? envelope.MessageType : "unknown"
+    };
+    using var scope = logger.BeginScope(properties);
+    var normalizedEnvelope = envelope is null ? null! : envelope with { CorrelationId = correlationId };
+    try
+    {
+      var acknowledgement = await messageService.HandleAsync(normalizedEnvelope, agent, CancellationToken.None);
+      var outcome = acknowledgement.Accepted
+        ? "ok"
+        : acknowledgement.Error?.Code == ErrorCodes.RateLimited ? "throttled" : "error";
+      var messageType = envelope is not null && TaskMessageTypes.All.Contains(envelope.MessageType)
+        ? ToMetricMessageType(envelope.MessageType)
+        : null;
+      if (messageType is not null)
+        metrics.TryRecord(meter => meter.RecordHubMessage(messageType, outcome));
+      return acknowledgement;
+    }
+    catch (Exception)
+    {
+      var messageType = envelope is not null && TaskMessageTypes.All.Contains(envelope.MessageType)
+        ? ToMetricMessageType(envelope.MessageType)
+        : null;
+      if (messageType is not null)
+        metrics.TryRecord(meter => meter.RecordHubMessage(messageType, "error"));
+      throw;
+    }
+  }
 
   /// <summary>
   /// Diagnostic (contract A88): which AERS instance serves this connection. Not part of the task protocol and without side effects.
   /// </summary>
-  public WhoamiResponse Whoami() => new(instanceOptions.Value.Id, Context.ConnectionId);
+  public WhoamiResponse Whoami()
+  {
+    metrics.TryRecord(meter => meter.RecordHubMessage("whoami", "ok"));
+    return new WhoamiResponse(instanceOptions.Value.Id, Context.ConnectionId);
+  }
 
   public override async Task OnConnectedAsync()
   {
@@ -52,19 +113,30 @@ public sealed class AgentHub(
       return;
     }
 
+    var connectionId = Context.ConnectionId;
+    using var agentScope = logger.BeginScope(new Dictionary<string, object?>
+    {
+      ["TargetAgentId"] = agentId,
+      ["ConnectionId"] = connectionId,
+      ["InstanceId"] = instanceOptions.Value.Id
+    });
+
     try
     {
-      await connectionRegistry.BindAsync(agentId, Context.ConnectionId, instanceOptions.Value.Id);
+      await connectionRegistry.BindAsync(agentId, connectionId, instanceOptions.Value.Id);
     }
     catch (StateStoreUnavailableException ex)
     {
       // Never stay connected without a mapping: the agent could not receive anything.
-      logger.LogError(ex, "Could not register the connection of agent {AgentId}; aborting it.", agentId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
       Context.Abort();
       return;
     }
 
     liveConnections.Add(agentId, Context);
+    metrics.TryRecord(meter => meter.SetHubConnections(liveConnections.Count));
+    LogEvents.HubConnected(logger);
 
     try
     {
@@ -73,7 +145,8 @@ public sealed class AgentHub(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not clear the disconnect mark of agent {AgentId}.", agentId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
 
     await base.OnConnectedAsync();
@@ -87,20 +160,35 @@ public sealed class AgentHub(
       try
       {
         await using var scope = scopeFactory.CreateAsyncScope();
+        using var recoveryScope = logger.BeginScope(new Dictionary<string, object?>
+        {
+          ["TargetAgentId"] = agentId,
+          ["ConnectionId"] = connectionId,
+          ["InstanceId"] = instanceOptions.Value.Id
+        });
         await scope.ServiceProvider.GetRequiredService<ITaskRecoveryService>().RedeliverAsync(agentId, stopping);
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        logger.LogWarning(ex, "Redelivery for agent {AgentId} failed.", agentId);
+        LogEvents.WorkerIterationFailed(logger, "task-recovery", ex.GetType().Name);
       }
     });
   }
 
   public override async Task OnDisconnectedAsync(Exception? exception)
   {
+    hubMessageThrottle.Remove(Context.ConnectionId);
     if (Context.User!.ToAgentContext().AgentId is { } agentId)
     {
+      using var agentScope = logger.BeginScope(new Dictionary<string, object?>
+      {
+        ["TargetAgentId"] = agentId,
+        ["ConnectionId"] = Context.ConnectionId,
+        ["InstanceId"] = instanceOptions.Value.Id
+      });
       liveConnections.Remove(agentId, Context.ConnectionId);
+      metrics.TryRecord(meter => meter.SetHubConnections(liveConnections.Count));
+      LogEvents.HubDisconnected(logger);
 
       try
       {
@@ -115,10 +203,33 @@ public sealed class AgentHub(
       }
       catch (Exception ex) when (ex is not OperationCanceledException)
       {
-        logger.LogWarning(ex, "Could not remove the connection mapping or record the disconnect of agent {AgentId}.", agentId);
+        if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+          LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
       }
     }
 
     await base.OnDisconnectedAsync(exception);
+  }
+
+  private static string? ToMetricMessageType(string messageType) => messageType switch
+  {
+    TaskMessageTypes.Create => "create",
+    TaskMessageTypes.Result => "result",
+    TaskMessageTypes.StatusEvent => "status",
+    TaskMessageTypes.Ack => "ack",
+    _ => null
+  };
+
+  private async Task AbortIfContinuouslyThrottledAsync(string connectionId, HubCallerContext context)
+  {
+    try
+    {
+      await Task.Delay(TimeSpan.FromSeconds(5), timeProvider, context.ConnectionAborted);
+      if (hubMessageThrottle.IsContinuouslyThrottled(connectionId))
+        context.Abort();
+    }
+    catch (OperationCanceledException)
+    {
+    }
   }
 }

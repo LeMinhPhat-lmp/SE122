@@ -48,10 +48,11 @@ public static partial class DocChecks
     return tests;
   }
 
-  /// <summary>Ids mentioned in docs/*.md outside the generated catalog that no test method defines.</summary>
+  /// <summary>Ids mentioned in top-level docs/*.md outside generated catalogs that no test method defines; docs/archive is history.</summary>
   public static IReadOnlyList<string> MissingIds(string docsDir, IReadOnlyDictionary<string, TestRef> tests)
   {
     var missing = new SortedSet<string>(StringComparer.Ordinal);
+    // Keep this check scoped to current top-level docs; docs/archive is read-only history.
     foreach (var file in Directory.GetFiles(docsDir, "*.md"))
     {
       var text = File.ReadAllText(file);

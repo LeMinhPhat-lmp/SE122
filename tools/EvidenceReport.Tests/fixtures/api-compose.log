@@ -1,0 +1,4 @@
+aers-1 | warn: API.Authentication.AgentAuthenticationHandlerBase[0]
+aers-1 |       Authentication failed: scheme ApiKey, reason missing, path /agents, remote address 127.0.0.1, hub False.
+aers-2 | warn: Application.Features.TaskService[0]
+aers-2 |       The output of task 11111111-1111-1111-1111-111111111111 violates the outputSchema of capability typed (1 violations).

@@ -1,4 +1,5 @@
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Infrastructure.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,7 +12,11 @@ namespace Infrastructure.Runtime;
 /// agent's connection aborts it. Redis pub/sub does not store messages: if the publish is lost, the active-agent check on every
 /// hub message is the second line of defense.
 /// </summary>
-public sealed class RedisConnectionTerminator(IConnectionMultiplexer redis, IOptions<RedisOptions> options, ILogger<RedisConnectionTerminator> logger)
+public sealed class RedisConnectionTerminator(
+  IConnectionMultiplexer redis,
+  IOptions<RedisOptions> options,
+  DependencyLogLimiter dependencyLogLimiter,
+  ILogger<RedisConnectionTerminator> logger)
   : RedisStoreBase(redis, options), IConnectionTerminator
 {
   public static RedisChannel Channel(string keyPrefix) => RedisChannel.Literal($"{keyPrefix}agent:revoked");
@@ -24,7 +29,8 @@ public sealed class RedisConnectionTerminator(IConnectionMultiplexer redis, IOpt
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not publish the revocation of agent {AgentId}.", agentId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
   }
 }

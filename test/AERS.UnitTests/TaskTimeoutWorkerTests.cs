@@ -5,6 +5,7 @@ using Application.Interfaces.Features;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
+using Application.Logging;
 using Application.Models;
 using Application.Options;
 using Domain.Enums;
@@ -36,6 +37,7 @@ public sealed class TaskTimeoutWorkerTests
       Worker = new TaskTimeoutWorker(
         services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
         Microsoft.Extensions.Options.Options.Create(new TaskOptions { TimeoutBatchSize = batchSize, TargetDisconnectGraceSeconds = graceSeconds }),
+        new DependencyLogLimiter(F.Time),
         F.Time,
         NullLogger<TaskTimeoutWorker>.Instance);
     }
@@ -163,6 +165,7 @@ public sealed class TaskTimeoutWorkerTests
         .AddSingleton<IConnectionRegistry>(h.F.Connections)
         .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
       Microsoft.Extensions.Options.Options.Create(new TaskOptions()),
+      new DependencyLogLimiter(h.F.Time),
       h.F.Time,
       NullLogger<TaskTimeoutWorker>.Instance);
     await h.F.CreateAsync(h.F.AddAgent(), h.F.AddAgent());

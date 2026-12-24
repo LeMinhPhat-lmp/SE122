@@ -278,6 +278,35 @@ public static class ReportWriter
     return Header("Level 7 — Recursive demo", info, EvaluateDemo(exit, demo), "level-7-recursive-demo.log");
   }
 
+  private static IReadOnlyList<MarkedResult> ManualCaseResults(string log, string apiLogPath)
+  {
+    var results = MarkerParser.Parse(log, "CASE");
+    if (!File.Exists(apiLogPath))
+      return results;
+
+    var apiLog = File.ReadAllText(apiLogPath);
+    return results.Select(result =>
+    {
+      if (result.Status != "PARTIAL" || result.Id is not ("T12" or "T13"))
+        return result;
+
+      var hasEvent = result.Id == "T12"
+        ? apiLog.Contains("Authentication failed:", StringComparison.Ordinal)
+        : apiLog.Contains("violates the outputSchema", StringComparison.Ordinal);
+      return hasEvent
+        ? result with { Status = "PASS", Reason = "expected API event found in captured Compose log" }
+        : result with { Status = "FAIL", Reason = "expected API event missing from captured Compose log" };
+    }).ToList();
+  }
+
   private static string Level4(JsonElement info, string raw, string status) =>
-    MarkedReport("Level 4 — Manual cases T1–T13 (scripted)", info, raw, status, 4, "level-4-manual-scenarios.log", "CASE", ExpectedCases);
+    MarkedReport(
+      "Level 4 — Manual cases T1–T13 (scripted)",
+      info,
+      raw,
+      status,
+      4,
+      "level-4-manual-scenarios.log",
+      log => ManualCaseResults(log, Path.Combine(raw, "api-compose.log")),
+      ExpectedCases);
 }

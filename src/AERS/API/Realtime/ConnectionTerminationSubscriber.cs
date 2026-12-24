@@ -1,4 +1,5 @@
 using Application.Interfaces.Runtime;
+using Application.Logging;
 
 namespace API.Realtime;
 
@@ -9,6 +10,7 @@ namespace API.Realtime;
 public sealed class ConnectionTerminationSubscriber(
   IRevocationSubscriber subscriber,
   LiveConnectionTracker liveConnections,
+  DependencyLogLimiter dependencyLogLimiter,
   ILogger<ConnectionTerminationSubscriber> logger) : BackgroundService
 {
   private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
@@ -26,7 +28,8 @@ public sealed class ConnectionTerminationSubscriber(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-          logger.LogWarning(ex, "Could not subscribe to the agent revocation channel; retrying.");
+          if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+            LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
           await Task.Delay(RetryDelay, stoppingToken);
         }
       }
@@ -47,7 +50,8 @@ public sealed class ConnectionTerminationSubscriber(
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-      logger.LogWarning(ex, "Could not unsubscribe from the agent revocation channel.");
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
 
     await base.StopAsync(cancellationToken);
@@ -56,6 +60,9 @@ public sealed class ConnectionTerminationSubscriber(
   private void OnRevoked(Guid agentId)
   {
     if (liveConnections.Abort(agentId))
-      logger.LogInformation("Aborted the hub connection of revoked agent {AgentId}.", agentId);
+    {
+      using var scope = LogScopes.BeginAgentScope(logger, "TargetAgentId", agentId);
+      LogEvents.HubDisconnected(logger);
+    }
   }
 }

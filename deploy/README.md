@@ -19,7 +19,8 @@ agents ──► lb (nginx, :8080) ──► aers-1 ─┐
 
 ```bash
 cp deploy/.env.example deploy/.env
-# edit deploy/.env: set AERS_REGISTRATION_KEY (for example `openssl rand -base64 32`) and POSTGRES_PASSWORD
+# edit deploy/.env: set AERS_REGISTRATION_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD and GRAFANA_ADMIN_PASSWORD
+# generate AERS_REGISTRATION_KEY with `openssl rand -base64 32` and REDIS_PASSWORD with `openssl rand -hex 32`
 
 docker compose -f deploy/docker-compose.yml up --build -d     # build the image and start everything
 docker compose -f deploy/docker-compose.yml ps                # every long-running service should become "healthy"
@@ -27,7 +28,9 @@ docker compose -f deploy/docker-compose.yml down              # stop, keep the P
 docker compose -f deploy/docker-compose.yml down -v           # stop and delete the data (clean slate)
 ```
 
-Compose refuses to start while `AERS_REGISTRATION_KEY` or `POSTGRES_PASSWORD` is empty. `deploy/.env` is git-ignored.
+Compose refuses to start while `AERS_REGISTRATION_KEY`, `POSTGRES_PASSWORD` or `REDIS_PASSWORD` is empty. `deploy/.env` is git-ignored.
+Redis requires authentication and uses a bounded 256 MiB `allkeys-lru` cache. The AERS instances, migrator and load balancer run
+read-only with dropped Linux capabilities and no-new-privileges; writable temporary paths use tmpfs.
 The containers run with `ASPNETCORE_ENVIRONMENT=Production`: the host also refuses to start without a registration key (decision A10),
 and migrations are applied only by the `migrator` service (decisions A9, A87).
 
@@ -78,7 +81,9 @@ Every HTTP response carries `X-Aers-Instance` (disable with `Aers__Instance__Exp
 
 ```bash
 curl -s -o /dev/null -D - -H "X-Api-Key: $API_KEY" http://localhost:8080/agents | grep -i x-aers-instance
-curl -s http://localhost:8080/health          # {"status":"healthy","instance":"aers-1"}
+curl -s http://localhost:8080/health          # includes status, instance, and assembly version
+curl -s http://localhost:8080/health/live     # process liveness only
+curl -s http://localhost:8080/health/ready    # dependencies and instance liveness
 ```
 
 Over the hub, the diagnostic method `Whoami()` returns `{ "instanceId": "...", "connectionId": "..." }`; `AersAgentConnection.GetServerInstanceAsync()`
@@ -112,6 +117,27 @@ scripts/deploy/smoke.sh --demo     # with the demo profile
 
 It registers an agent through the balancer, calls `GET /agents`, proves that both instances answer (20 requests), stops `aers-1` and
 requires the balancer to keep serving through `aers-2` within 10 seconds. Exit code 0 means every check passed.
+
+## Monitoring stack
+
+Set `GRAFANA_ADMIN_PASSWORD` in `deploy/.env`, then layer the observability and demo files over the base stack:
+
+```bash
+docker compose --env-file deploy/.env \
+  -f deploy/docker-compose.yml \
+  -f deploy/docker-compose.demo.yml \
+  -f deploy/docker-compose.observability.yml up --build -d
+```
+
+Grafana is at `http://127.0.0.1:3000`, Prometheus at `http://127.0.0.1:9090`, and Jaeger at `http://127.0.0.1:16686`. All require local host access; Grafana requires the configured admin password. Prometheus discovers AERS instances from `deploy/observability/targets/aers.json`. The complete panel, alert, and task-trace runbooks are in [`docs/final/10-Monitoring-Guide.md`](../docs/final/10-Monitoring-Guide.md).
+
+Run the validators and live smoke check with:
+
+```bash
+scripts/observability/validate.sh
+scripts/observability/smoke.sh
+# If aers/api:local is already built: scripts/observability/smoke.sh --no-build
+```
 
 ## Behavior to know
 

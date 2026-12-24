@@ -5,6 +5,7 @@ using Application.DTOs.Result.Responses;
 using Application.DTOs.Tasks;
 using Application.Interfaces.Features;
 using Application.Interfaces.Realtime;
+using Application.Logging;
 using Application.Mappings;
 using Application.Models;
 using Application.Tasks;
@@ -20,21 +21,30 @@ public sealed class TaskMessageService(
 {
   public async Task<EnvelopeAck> HandleAsync(TaskEnvelope envelope, AuthenticatedAgentContext sender, CancellationToken cancellationToken = default)
   {
+    var correlationId = CorrelationIdNormalizer.Normalize(envelope?.CorrelationId);
+    var messageType = envelope is not null && TaskMessageTypes.All.Contains(envelope.MessageType) ? envelope.MessageType : "unknown";
+    using var scope = logger.BeginScope(new Dictionary<string, object?>
+    {
+      ["CallerAgentId"] = sender.AgentId,
+      ["CorrelationId"] = correlationId,
+      ["MessageType"] = messageType
+    });
     try
     {
       if (sender.AgentId is null)
         return Reject(Result.Failure(ResultStatus.Unauthorized, ErrorCodes.AuthenticationFailed, "Authentication failed."));
 
-      var invalid = ValidateEnvelope(envelope);
+      var normalizedEnvelope = envelope is null ? null : envelope with { CorrelationId = correlationId };
+      var invalid = ValidateEnvelope(normalizedEnvelope);
       if (invalid is not null)
         return Reject(invalid);
 
-      return envelope.MessageType switch
+      return normalizedEnvelope!.MessageType switch
       {
-        TaskMessageTypes.Create => await HandleCreateAsync(envelope.Payload, sender, cancellationToken),
-        TaskMessageTypes.Result => await HandleResultAsync(envelope.Payload, sender, cancellationToken),
-        TaskMessageTypes.Ack => await HandleAckAsync(envelope.Payload, sender, cancellationToken),
-        _ => await HandleStatusEventAsync(envelope.Payload, sender, cancellationToken)
+        TaskMessageTypes.Create => await HandleCreateAsync(normalizedEnvelope.Payload, sender, cancellationToken),
+        TaskMessageTypes.Result => await HandleResultAsync(normalizedEnvelope.Payload, sender, cancellationToken),
+        TaskMessageTypes.Ack => await HandleAckAsync(normalizedEnvelope.Payload, sender, cancellationToken),
+        _ => await HandleStatusEventAsync(normalizedEnvelope.Payload, sender, cancellationToken)
       };
     }
     catch (OperationCanceledException)
@@ -44,7 +54,7 @@ public sealed class TaskMessageService(
     catch (Exception ex)
     {
       // Decision A38: the connection stays open and nothing from the envelope is logged.
-      logger.LogError(ex, "Unexpected error while handling a task envelope.");
+      LogEvents.UnhandledException(logger, ex.GetType().Name, ErrorCodes.InternalError);
       return new EnvelopeAck(false, null, null, new ErrorPayload(ErrorCodes.InternalError, "An unexpected error occurred."));
     }
   }
@@ -81,7 +91,14 @@ public sealed class TaskMessageService(
 
     var received = await taskService.ReceiveResultAsync(parsed.Data!, sender, cancellationToken);
     if (!received.IsSuccess)
+    {
+      var properties = new Dictionary<string, object?> { ["TargetAgentId"] = sender.AgentId };
+      if (Guid.TryParseExact(parsed.Data!.TaskId, "D", out var taskId))
+        properties["TaskId"] = taskId;
+      using var scope = logger.BeginScope(properties);
+      LogEvents.TaskResultRejected(logger, received.ErrorCode ?? "UNKNOWN", 0);
       return Reject(received);
+    }
 
     // Best effort: the target's ack is never changed by what happens to the caller's push (decision A29).
     var outcome = received.Data!;

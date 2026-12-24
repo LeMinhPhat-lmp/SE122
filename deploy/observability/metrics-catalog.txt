@@ -1,0 +1,20 @@
+# Generated from the registered Aers meter instruments.
+name | unit | labels
+aers.agents.deregistered | 1 | 
+aers.agents.registered | 1 | 
+aers.auth.failures | 1 | reason,scheme
+aers.build.info | 1 | commit,version
+aers.dependency.up | 1 | dependency
+aers.hub.connections | 1 | 
+aers.hub.messages | 1 | outcome,type
+aers.instance.up | 1 | 
+aers.policy.rejections | 1 | code
+aers.relay.failures | 1 | kind
+aers.results.redelivered | 1 | 
+aers.task.depth | 1 | 
+aers.task.dispatch.duration | s | 
+aers.task.lifetime | s | status
+aers.tasks.active | 1 | status
+aers.tasks.created | 1 | 
+aers.tasks.terminal | 1 | error_code,status
+aers.throttle.rejections | 1 | kind

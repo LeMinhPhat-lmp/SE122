@@ -56,7 +56,7 @@ Chọn (1) + (J1).
 
 | Hạng mục | Thay đổi |
 |---|---|
-| Task A-05 | Yêu cầu 4 và 5 làm như mô tả; thêm câu "JWT is out of the MVP" vào `docs/week-07-implementation.md` |
+| Task A-05 | Yêu cầu 4 và 5 làm như mô tả; thêm câu "JWT is out of the MVP" vào `docs/archive/week-07-implementation.md` |
 | Task B-06 | Test 27 làm như mô tả: log cảnh báo có scheme, path, địa chỉ remote và không có nội dung key; không có dòng nào được thêm vào `audit_events`. Test 20 giữ nguyên |
 | Spec / Decision Log / diagram | Spec 8.1 giữ câu "JWT chưa triển khai"; Spec 8.5 bổ sung quy tắc log lỗi xác thực. Decision Log: bổ sung D-04 (log lỗi xác thực, JWT ngoài MVP). Diagram: không đổi |
 | Contract (`01-shared-contract.md`) | Mục 2.2: bỏ thẻ `[ADR-W8-04]`; A58 giữ nguyên (lỗi xác thực không ghi database). Charter không sửa (nội dung ở mức charter, Spec 8.1 xác định MVP chỉ API Key, thống nhất với sync report T4-00) |

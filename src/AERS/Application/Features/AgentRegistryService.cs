@@ -7,10 +7,12 @@ using Application.Discovery;
 using Application.Exceptions;
 using Application.Extensions;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Policies;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
 using Application.Interfaces.Security;
+using Application.Logging;
 using Application.Mappings;
 using Application.Models;
 using Application.Options;
@@ -32,7 +34,9 @@ public sealed class AgentRegistryService(
   IOptions<DiscoveryOptions> discoveryOptions,
   IDomainAccessPolicy domainAccessPolicy,
   IConnectionTerminator connectionTerminator,
+  DependencyLogLimiter dependencyLogLimiter,
   TimeProvider timeProvider,
+  IAersMetrics metrics,
   ILogger<AgentRegistryService> logger) : IAgentRegistryService
 {
   // An agent counts as online while its presence key lives, i.e. for the offline threshold after the last heartbeat.
@@ -69,6 +73,10 @@ public sealed class AgentRegistryService(
     await unitOfWork.AuditEventRepository.AddAsync(AuditEvent.Create(AuditEventTypes.AgentRegistered, now, agentId), cancellationToken);
     await unitOfWork.SaveChangesAsync(cancellationToken);
 
+    using var scope = LogScopes.BeginAgentScope(logger, "TargetAgentId", agentId);
+    LogEvents.AgentRegistered(logger);
+    metrics.TryRecord(meter => meter.RecordAgentRegistered());
+
     // The database has already committed and the apiKey is only ever returned once, so a state store outage must
     // not fail the registration (decision A5). Only this layer knows that, hence the local catch.
     try
@@ -77,7 +85,8 @@ public sealed class AgentRegistryService(
     }
     catch (StateStoreUnavailableException ex)
     {
-      logger.LogWarning(ex, "Could not write presence for agent {AgentId} after registration; the first heartbeat will restore it.", agentId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
 
     return Result<AgentRegistrationResponse>.Success(new AgentRegistrationResponse(agentId, apiKey.RawKey));
@@ -119,6 +128,10 @@ public sealed class AgentRegistryService(
     await unitOfWork.AuditEventRepository.AddAsync(AuditEvent.Create(AuditEventTypes.AgentDeregistered, now, agentId), cancellationToken);
     await unitOfWork.SaveChangesAsync(cancellationToken);
 
+    using var scope = LogScopes.BeginAgentScope(logger, "TargetAgentId", agentId);
+    LogEvents.AgentDeregistered(logger);
+    metrics.TryRecord(meter => meter.RecordAgentDeregistered());
+
     // Same reasoning as in RegisterAsync: the database change is already committed.
     try
     {
@@ -126,7 +139,8 @@ public sealed class AgentRegistryService(
     }
     catch (StateStoreUnavailableException ex)
     {
-      logger.LogWarning(ex, "Could not remove presence keys for agent {AgentId} during deregistration.", agentId);
+      if (dependencyLogLimiter.TryAcquire(DependencyLogLimiter.Redis))
+        LogEvents.DependencyUnavailable(logger, DependencyLogLimiter.Redis, ex.GetType().Name);
     }
 
     // ADR-W8-03: tell every instance to abort the agent's open hub connection. Best effort, never throws; the 204 does not depend on it.

@@ -618,18 +618,23 @@ public sealed class SecurityIntegrationTests(DiscoveryIntegrationFixture fixture
   public async Task IT_W8_27_AuthenticationFailuresAreSafelyLogged()
   {
     var logs = new CapturingLoggerProvider();
-    using var variant = fixture.CreateVariant(configureLogging: logging => logging.AddProvider(logs));
+    using var variant = fixture.CreateVariant(
+      new Dictionary<string, string?> { ["Aers:Security:AuthThrottle:Enabled"] = "false" },
+      configureLogging: logging => logging.AddProvider(logs));
     var secret = "aers_" + "SECRETKEYVALUESECRETKEYVALUESECRETKEYVAL";
     var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
     var auditBefore = await AuditCountAsync(variant);
 
-    for (var index = 0; index < 3; index++)
+    for (var index = 0; index < 1000; index++)
       (await variant.GetAsync("agents", secret)).Dispose();
     (await variant.GetAsync("agents", null)).Dispose();
 
     // ADR-W8-04: one warning per (remote address, reason) within 10 seconds: one for the unknown key, one for the missing key.
     var failures = logs.Entries.Where(entry => entry.Message.StartsWith("Authentication failed:", StringComparison.Ordinal)).ToList();
     Assert.Equal(2, failures.Count);
+    Assert.All(failures, entry => Assert.Equal(1100, entry.EventId.Id));
+    Assert.All(failures, entry => Assert.Equal(LogLevel.Warning, entry.Level));
+    Assert.DoesNotContain(logs.Entries, entry => entry.Level == LogLevel.Error);
     Assert.Contains(failures, entry => entry.Message.Contains("unknown_or_revoked", StringComparison.Ordinal));
     Assert.Contains(failures, entry => entry.Message.Contains("missing", StringComparison.Ordinal));
     Assert.DoesNotContain(logs.Entries, entry =>
@@ -637,6 +642,74 @@ public sealed class SecurityIntegrationTests(DiscoveryIntegrationFixture fixture
       || entry.Message.Contains(hash, StringComparison.OrdinalIgnoreCase)
       || entry.Message.Contains("SECRETKEYVALUE", StringComparison.OrdinalIgnoreCase));
     Assert.Equal(auditBefore, await AuditCountAsync(variant));
+  }
+
+  [DockerFact]
+  public async Task IT_W13_03_Policy_rejection_is_logged_at_information()
+  {
+    var logs = new CapturingLoggerProvider();
+    using var variant = fixture.CreateVariant(configureLogging: logging => logging.AddProvider(logs));
+    var caller = await variant.RegisterAsync("caller", TestAgents.UniqueDomain());
+    var target = await variant.RegisterAsync("target", TestAgents.UniqueDomain(), "echo");
+    await using var client = await variant.ConnectAsync(caller);
+
+    var ack = await client.CreateAsync(target.AgentId, "echo");
+
+    Assert.False(ack.Accepted());
+    var rejection = Assert.Single(logs.Entries, entry => entry.EventId.Id == 1200);
+    Assert.Equal("policy.rejected", rejection.EventId.Name);
+    Assert.Equal(LogLevel.Information, rejection.Level);
+  }
+
+  [DockerFact]
+  public async Task IT_W13_04_Task_logs_keep_correlation_and_exclude_payloads_and_credentials()
+  {
+    const string inputSentinel = "input-secret-sentinel";
+    const string outputSentinel = "output-secret-sentinel";
+    const string nameSentinel = "agent-name-secret-sentinel";
+    const string correlationId = "trace-sentinel-42";
+    var logs = new CapturingLoggerProvider();
+    using var variant = fixture.CreateVariant(configureLogging: logging => logging.AddProvider(logs));
+    var caller = await variant.RegisterAsync(nameSentinel, domain);
+    var target = await variant.RegisterAsync("echo-target", domain, "echo");
+    var offlineTarget = await variant.RegisterAsync("offline-target", domain, "echo");
+    await using var callerClient = await variant.ConnectAsync(caller);
+    await using var targetClient = await variant.ConnectAsync(target);
+    targetClient.Echo("echo", new { message = outputSentinel });
+
+    var completed = await callerClient.CreateAsync(
+      target.AgentId,
+      "echo",
+      new { message = inputSentinel },
+      correlationId: correlationId);
+    Assert.True(completed.Accepted());
+    await callerClient.WaitForResultAsync(completed.TaskId(), TimeSpan.FromSeconds(5));
+
+    var failed = await callerClient.CreateAsync(
+      offlineTarget.AgentId,
+      "echo",
+      new { message = inputSentinel },
+      correlationId: "trace-failure-42");
+    Assert.True(failed.Accepted());
+    Assert.Equal("failed", failed.GetProperty("status").GetString());
+    await callerClient.WaitForResultAsync(failed.TaskId(), TimeSpan.FromSeconds(5));
+
+    var created = Assert.Single(logs.Entries, entry =>
+      entry.EventId.Id == 1300
+      && entry.Properties.TryGetValue("CorrelationId", out var value)
+      && Equals(value, correlationId));
+    Assert.Contains("TaskId", created.Properties.Keys);
+    Assert.Contains("RootTaskId", created.Properties.Keys);
+
+    var logOutput = string.Join(
+      Environment.NewLine,
+      logs.Entries.Select(entry => $"{entry.Category} {entry.EventId.Id} {entry.Message} {string.Join(' ', entry.Properties.Values)}"));
+    Assert.DoesNotContain(inputSentinel, logOutput, StringComparison.Ordinal);
+    Assert.DoesNotContain(outputSentinel, logOutput, StringComparison.Ordinal);
+    Assert.DoesNotContain(nameSentinel, logOutput, StringComparison.Ordinal);
+    Assert.DoesNotContain(caller.ApiKey, logOutput, StringComparison.Ordinal);
+    Assert.DoesNotContain("aers_", logOutput, StringComparison.OrdinalIgnoreCase);
+    Assert.DoesNotContain("X-Api-Key", logOutput, StringComparison.OrdinalIgnoreCase);
   }
 
   private static Task<int> AuditCountAsync(AersTestFactory factory) =>
@@ -718,26 +791,46 @@ public sealed class SecurityIntegrationTests(DiscoveryIntegrationFixture fixture
   }
 
   /// <summary>Captures every log entry of a host (message and exception text) to prove what is, and is not, written to the logs.</summary>
-  private sealed class CapturingLoggerProvider : ILoggerProvider
+  private sealed class CapturingLoggerProvider : ILoggerProvider, ISupportExternalScope
   {
-    private readonly ConcurrentQueue<(string Category, LogLevel Level, string Message)> entries = new();
+    private readonly ConcurrentQueue<(string Category, LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> Properties)> entries = new();
+    private IExternalScopeProvider scopeProvider = new LoggerExternalScopeProvider();
 
-    public IReadOnlyList<(string Category, LogLevel Level, string Message)> Entries => entries.ToArray();
+    public IReadOnlyList<(string Category, LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> Properties)> Entries => entries.ToArray();
 
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, entries);
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, entries, () => scopeProvider);
+
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider) => this.scopeProvider = scopeProvider;
 
     public void Dispose()
     {
     }
 
-    private sealed class CapturingLogger(string category, ConcurrentQueue<(string, LogLevel, string)> sink) : ILogger
+    private sealed class CapturingLogger(
+      string category,
+      ConcurrentQueue<(string, LogLevel, EventId, string, IReadOnlyDictionary<string, object?>)> sink,
+      Func<IExternalScopeProvider> getScopeProvider) : ILogger
     {
-      public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+      public IDisposable? BeginScope<TState>(TState state) where TState : notnull => getScopeProvider().Push(state);
 
       public bool IsEnabled(LogLevel logLevel) => true;
 
-      public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-        sink.Enqueue((category, logLevel, formatter(state, exception) + (exception is null ? string.Empty : " " + exception)));
+      public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+      {
+        var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
+        getScopeProvider().ForEachScope(
+          static (scope, destination) => AddProperties(scope, destination),
+          properties);
+        AddProperties(state, properties);
+        sink.Enqueue((category, logLevel, eventId, formatter(state, exception) + (exception is null ? string.Empty : " " + exception), properties));
+      }
+
+      private static void AddProperties(object? state, IDictionary<string, object?> destination)
+      {
+        if (state is IEnumerable<KeyValuePair<string, object?>> pairs)
+          foreach (var (key, value) in pairs)
+            destination[key] = value;
+      }
     }
   }
 }

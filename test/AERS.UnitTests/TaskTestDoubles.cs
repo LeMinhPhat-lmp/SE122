@@ -4,11 +4,13 @@ using Application.DTOs.Tasks;
 using Application.Exceptions;
 using Application.Interfaces;
 using Application.Interfaces.Features;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Policies;
 using Application.Interfaces.Realtime;
 using Application.Interfaces.Repositories;
 using Application.Interfaces.Runtime;
 using Application.Interfaces.Validation;
+using Application.Logging;
 using Application.Models;
 using Application.Options;
 using Application.Policies;
@@ -32,17 +34,54 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 
 internal sealed class CapturingLogger<T> : ILogger<T>
 {
-  public List<(LogLevel Level, string Message)> Entries { get; } = [];
+  private readonly AsyncLocal<Scope?> currentScope = new();
 
-  public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+  public List<CapturedLogEntry> Entries { get; } = [];
+
+  public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+  {
+    var previous = currentScope.Value;
+    currentScope.Value = new Scope(ToProperties(state), previous);
+    return new ScopeHandle(currentScope, previous);
+  }
 
   public bool IsEnabled(LogLevel logLevel) => true;
 
-  public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-    Entries.Add((logLevel, formatter(state, exception)));
+  public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+  {
+    var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
+    var scopes = new Stack<Scope>();
+    for (var scope = currentScope.Value; scope is not null; scope = scope.Parent)
+      scopes.Push(scope);
+    foreach (var scope in scopes)
+      foreach (var (key, value) in scope.Properties)
+        properties[key] = value;
+    foreach (var (key, value) in ToProperties(state))
+      properties[key] = value;
+
+    Entries.Add(new CapturedLogEntry(logLevel, eventId, formatter(state, exception), properties));
+  }
 
   public IEnumerable<string> Warnings => Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message);
+
+  private static Dictionary<string, object?> ToProperties(object? state) =>
+    state is IEnumerable<KeyValuePair<string, object?>> pairs
+      ? pairs.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+      : new Dictionary<string, object?>(StringComparer.Ordinal);
+
+  private sealed record Scope(Dictionary<string, object?> Properties, Scope? Parent);
+
+  private sealed class ScopeHandle(AsyncLocal<Scope?> current, Scope? previous) : IDisposable
+  {
+    public void Dispose() => current.Value = previous;
+  }
 }
+
+internal sealed record CapturedLogEntry(
+  LogLevel Level,
+  EventId EventId,
+  string Message,
+  IReadOnlyDictionary<string, object?> Properties);
 
 internal sealed class InMemoryAgentRepository : IAgentRepository
 {
@@ -133,8 +172,23 @@ internal sealed class InMemoryTaskRepository : ITaskRepository
     Task.FromResult<IReadOnlyList<WorkingTaskRef>>(Tasks.Values
       .Where(task => task.TargetAgentId == targetAgentId && task.Status == AgentTaskStatus.Working)
       .OrderBy(task => task.CreatedAt).ThenBy(task => task.Id)
-      .Select(task => new WorkingTaskRef(task.Id, task.CallerAgentId, task.DeadlineAt))
+      .Select(task => new WorkingTaskRef(
+        task.Id,
+        task.CallerAgentId,
+        task.DeadlineAt,
+        task.RootTaskId,
+        task.ParentTaskId,
+        task.Depth,
+        task.CreatedAt,
+        task.TargetAgentId))
       .Take(limit).ToList());
+
+  public Task<IReadOnlyList<ActiveTaskCount>> GetActiveCountsAsync(CancellationToken cancellationToken = default) =>
+    Task.FromResult<IReadOnlyList<ActiveTaskCount>>(Tasks.Values
+      .Where(task => task.Status is AgentTaskStatus.Submitted or AgentTaskStatus.Working)
+      .GroupBy(task => task.Status)
+      .Select(group => new ActiveTaskCount(group.Key, group.LongCount()))
+      .ToList());
 
   public Task<IReadOnlyList<AgentTask>> ListUnacknowledgedTerminalAsync(Guid callerAgentId, int limit, CancellationToken cancellationToken = default) =>
     Task.FromResult<IReadOnlyList<AgentTask>>(Tasks.Values
@@ -171,7 +225,7 @@ internal sealed class InMemoryCredentialRepository : IAgentCredentialRepository
   public Task<List<AgentCredential>> ListByAgentIdAsync(Guid agentId, bool trackChanges = false, CancellationToken cancellationToken = default) =>
     Task.FromResult(new List<AgentCredential>());
 
-  public Task<AgentCredential?> GetActiveByHashAsync(string apiKeyHash, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+  public Task<AgentCredentialLookup> LookupByHashAsync(string apiKeyHash, CancellationToken cancellationToken = default) => throw new NotSupportedException();
   public Task<AgentCredential?> GetByIdAsync(Guid entityId, bool trackChanges = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
   public Task<List<AgentCredential>> ListEntitiesAsync(int? skip, int? take, bool trackChanges = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
   public Task AddAsync(AgentCredential entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -377,7 +431,7 @@ internal sealed class TaskFixture
   public TaskOptions TaskSettings { get; } = new();
   public TaskService Service { get; }
 
-  public TaskFixture()
+  public TaskFixture(IAersMetrics? metrics = null, ITaskTracer? tracer = null)
   {
     UnitOfWork = new InMemoryUnitOfWork(Agents, Tasks, Audit, new InMemoryCredentialRepository());
     State.StoredStatusOf = id => Tasks.Tasks.GetValueOrDefault(id)?.Status;
@@ -392,7 +446,10 @@ internal sealed class TaskFixture
       Microsoft.Extensions.Options.Options.Create(TaskSettings),
       Microsoft.Extensions.Options.Options.Create(Policy),
       Microsoft.Extensions.Options.Options.Create(new InstanceOptions { Id = "test-1" }),
+      new DependencyLogLimiter(Time),
       Time,
+      metrics ?? new NullAersMetrics(),
+      tracer ?? new NullTaskTracer(),
       Log);
   }
 

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Application.Constants;
 using Application.DTOs.Tasks;
+using Application.Interfaces.Observability;
+using Application.Logging;
 using Application.Models;
 using Application.Options;
 using Application.Services;
@@ -21,7 +23,7 @@ public sealed class TaskDeliveryTests
     var connections = new FakeConnectionRegistry();
     var relay = new FakeMessageRelay();
     var log = new CapturingLogger<TaskNotifier>();
-    return (new TaskNotifier(connections, relay, log), connections, relay, log);
+    return (new TaskNotifier(connections, relay, new DependencyLogLimiter(TimeProvider.System), new NullAersMetrics(), log), connections, relay, log);
   }
 
   [Fact]
@@ -75,6 +77,8 @@ public sealed class TaskDeliveryTests
     await notifier.NotifyResultAsync(caller, Completed);                 // registry down
 
     Assert.Equal(3, log.Warnings.Count());
+    var dependencyWarning = Assert.Single(log.Entries, entry => entry.EventId.Id == 1700);
+    Assert.Equal(DependencyLogLimiter.Redis, dependencyWarning.Properties["Dependency"]);
   }
 
   // ---------------------------------------------------------------- TaskRecoveryService (A-04)
@@ -89,6 +93,8 @@ public sealed class TaskDeliveryTests
     var service = new TaskRecoveryService(
       f.UnitOfWork, f.Connections, relay,
       Microsoft.Extensions.Options.Options.Create(new TaskOptions { RedeliveryBatchSize = batch }),
+      new DependencyLogLimiter(f.Time),
+      new NullAersMetrics(),
       new CapturingLogger<TaskRecoveryService>());
     await Task.CompletedTask;
     return (service, f, relay, caller, target);
@@ -143,6 +149,34 @@ public sealed class TaskDeliveryTests
       task.AcknowledgedAt = f.Time.GetUtcNow();
     relay.Sent.Clear();
     await service.RedeliverAsync(caller.Id);
+    Assert.Empty(relay.Sent);
+  }
+
+  [Fact]
+  public async Task UT_W13_05_Redis_outage_during_redelivery_is_logged_as_a_dependency_warning()
+  {
+    var f = new TaskFixture();
+    var caller = f.AddAgent();
+    var target = f.AddAgent();
+    var relay = new FakeMessageRelay();
+    var log = new CapturingLogger<TaskRecoveryService>();
+    var service = new TaskRecoveryService(
+      f.UnitOfWork,
+      f.Connections,
+      relay,
+      Microsoft.Extensions.Options.Options.Create(new TaskOptions()),
+      new DependencyLogLimiter(f.Time),
+      new NullAersMetrics(),
+      log);
+    var task = await f.CreateAsync(caller, target);
+    task.Status = AgentTaskStatus.Completed;
+    task.CompletedAt = f.Time.GetUtcNow();
+    f.Connections.FailOnResolve = true;
+
+    await service.RedeliverAsync(caller.Id);
+
+    var warning = Assert.Single(log.Entries, entry => entry.EventId.Id == 1700);
+    Assert.Equal(DependencyLogLimiter.Redis, warning.Properties["Dependency"]);
     Assert.Empty(relay.Sent);
   }
 

@@ -6,6 +6,7 @@
 
 # ---- Stage 1: build ---------------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG GIT_COMMIT=unknown
 WORKDIR /src
 
 # Copy only the project files first, so the restore layer is cached until a package reference changes.
@@ -16,7 +17,7 @@ COPY src/AERS/API/API.csproj src/AERS/API/
 RUN dotnet restore src/AERS/API/API.csproj
 
 COPY src/AERS/ src/AERS/
-RUN dotnet publish src/AERS/API/API.csproj -c Release --no-restore -o /app/publish /p:UseAppHost=false
+RUN dotnet publish src/AERS/API/API.csproj -c Release --no-restore -o /app/publish /p:UseAppHost=false -p:SourceRevisionId=$GIT_COMMIT
 
 # ---- Stage 2: runtime -------------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final

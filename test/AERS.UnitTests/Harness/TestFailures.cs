@@ -85,6 +85,9 @@ internal sealed class FlakyTaskRepository(ITaskRepository inner, FailureSwitch f
   public Task<IReadOnlyList<WorkingTaskRef>> ListWorkingByTargetAsync(Guid targetAgentId, int limit, CancellationToken cancellationToken = default) =>
     inner.ListWorkingByTargetAsync(targetAgentId, limit, cancellationToken);
 
+  public Task<IReadOnlyList<ActiveTaskCount>> GetActiveCountsAsync(CancellationToken cancellationToken = default) =>
+    inner.GetActiveCountsAsync(cancellationToken);
+
   public Task<IReadOnlyList<AgentTask>> ListUnacknowledgedTerminalAsync(Guid callerAgentId, int limit, CancellationToken cancellationToken = default) =>
     inner.ListUnacknowledgedTerminalAsync(callerAgentId, limit, cancellationToken);
 

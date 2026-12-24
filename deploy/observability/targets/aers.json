@@ -1,0 +1,14 @@
+[
+  {
+    "targets": ["aers-1:8080"],
+    "labels": {
+      "instance": "aers-1"
+    }
+  },
+  {
+    "targets": ["aers-2:8080"],
+    "labels": {
+      "instance": "aers-2"
+    }
+  }
+]

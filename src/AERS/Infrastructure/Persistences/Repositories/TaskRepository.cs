@@ -76,8 +76,24 @@ public sealed class TaskRepository(AersDbContext context) : ITaskRepository
       .Where(task => task.TargetAgentId == targetAgentId && task.Status == AgentTaskStatus.Working)
       .OrderBy(task => task.CreatedAt)
       .ThenBy(task => task.Id)
-      .Select(task => new WorkingTaskRef(task.Id, task.CallerAgentId, task.DeadlineAt))
+      .Select(task => new WorkingTaskRef(
+        task.Id,
+        task.CallerAgentId,
+        task.DeadlineAt,
+        task.RootTaskId,
+        task.ParentTaskId,
+        task.Depth,
+        task.CreatedAt,
+        task.TargetAgentId))
       .Take(limit)
+      .ToListAsync(cancellationToken);
+
+  public async Task<IReadOnlyList<ActiveTaskCount>> GetActiveCountsAsync(CancellationToken cancellationToken = default) =>
+    await context.AgentTasks
+      .AsNoTracking()
+      .Where(task => task.Status == AgentTaskStatus.Submitted || task.Status == AgentTaskStatus.Working)
+      .GroupBy(task => task.Status)
+      .Select(group => new ActiveTaskCount(group.Key, group.LongCount()))
       .ToListAsync(cancellationToken);
 
   public async Task<IReadOnlyList<AgentTask>> ListUnacknowledgedTerminalAsync(Guid callerAgentId, int limit, CancellationToken cancellationToken = default) =>

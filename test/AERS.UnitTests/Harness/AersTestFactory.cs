@@ -45,6 +45,8 @@ public sealed class AersTestFactory : WebApplicationFactory<Program>
       ["Database:ConnectionString"] = postgresConnectionString,
       ["Aers:Redis:ConnectionString"] = redisConnectionString,
       ["Aers:Auth:RegistrationKeys:0"] = RegistrationKey,
+      // Dedicated throttle tests opt in with a unique forwarded IP; other tests share a Redis window.
+      ["Aers:Security:AuthThrottle:Enabled"] = "false",
       ["Aers:Instance:Id"] = instanceId,
       ["Aers:Policy:DomainPolicy:Mode"] = "DenyByDefault",
       ["Aers:Policy:MaxRecursionDepth"] = "3",

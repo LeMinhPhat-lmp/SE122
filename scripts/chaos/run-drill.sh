@@ -36,6 +36,7 @@ if [ ! -f "$ROOT/deploy/.env" ]; then
   {
     echo "AERS_REGISTRATION_KEY=drill-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
     echo "POSTGRES_PASSWORD=drill-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    echo "REDIS_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   } > "$TEMP_ENV"
   export AERS_COMPOSE_ENV_FILE="$TEMP_ENV"
 fi

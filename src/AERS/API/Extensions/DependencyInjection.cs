@@ -45,13 +45,11 @@ public static class DependencyInjection
               // "$.agentCard.capabilities[0].name" becomes "/agentCard/capabilities/0/name"
               var path = entry.Key.TrimStart('$', '.').Replace("[", ".").Replace("]", "").Replace('.', '/');
 
-              var message = !string.IsNullOrEmpty(modelError.ErrorMessage)
-                ? modelError.ErrorMessage
-                : modelError.Exception?.Message ?? "The value is invalid.";
+              var message = "The value is invalid.";
 
               // The serializer message for an unmapped member names an internal .NET type, so the one case the
               // spec cares about is replaced with an explicit message (spec section 1.2.1).
-              if (message.Contains("'agentId'"))
+              if (modelError.ErrorMessage?.Contains("'agentId'", StringComparison.Ordinal) == true)
                 message = "The 'agentId' property is not allowed in a registration payload: agentId is issued by AERS.";
 
               return new ErrorDetail(path.Length == 0 ? "" : "/" + path, message);
@@ -112,8 +110,10 @@ public static class DependencyInjection
 
     services.AddSingleton<IMessageRelay, SignalRMessageRelay>();
     services.AddSingleton<LiveConnectionTracker>();
+    services.AddSingleton<HubMessageThrottle>();
     services.AddHostedService<InstanceLivenessWorker>();
     services.AddHostedService<TaskTimeoutWorker>();
+    services.AddHostedService<ActiveTaskGaugeWorker>();
     services.AddHostedService<ConnectionTerminationSubscriber>();
 
     return services;

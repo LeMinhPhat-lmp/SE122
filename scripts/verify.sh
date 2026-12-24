@@ -5,7 +5,7 @@
 # Usage:  scripts/verify.sh [--no-integration]
 #   --no-integration  skip the Docker-backed tests even when Docker is available
 # Output: a last line such as
-#           BUILD OK | UNIT 312/312 | IT 140/140 | ARCH ok | DOCS ok
+#           BUILD OK | UNIT 312/312 | IT 140/140 | ARCH ok | DOCS ok | AUDIT ok
 #         where UNIT reports <passed>/<passed+failed> (skipped Docker tests are validated against A71 and printed separately),
 #         IT is "skipped (no Docker)" when integration tests did not run, DOCS checks design docs and the test matrix,
 #         and any failing part is shown as FAIL.
@@ -106,5 +106,16 @@ DOCS="FAIL"
 if scripts/docs/check-design-docs.sh docs/design > "$WORK/docs.log" 2>&1 \
   && dotnet run --project tools/EvidenceReport --no-build -- --check-docs --repo "$ROOT" >> "$WORK/docs.log" 2>&1; then DOCS="ok"; else FAILED=1; tail -n 15 "$WORK/docs.log" >&2; fi
 
-echo "BUILD $BUILD | UNIT $UNIT | IT $IT | ARCH $ARCH | DOCS $DOCS"
+AUDIT="FAIL"
+if audit_output="$("$ROOT/scripts/security/audit-packages.sh" 2>&1)"; then
+  AUDIT="$(printf '%s\n' "$audit_output" | tail -n 1 | sed 's/^AUDIT //')"
+else
+  audit_code=$?
+  printf '%s\n' "$audit_output" >&2
+  AUDIT="FAIL"
+  FAILED=1
+  [ "$audit_code" -ne 3 ] || echo "package audit was blocked (exit code 3)" >&2
+fi
+
+echo "BUILD $BUILD | UNIT $UNIT | IT $IT | ARCH $ARCH | DOCS $DOCS | AUDIT $AUDIT"
 exit "$FAILED"

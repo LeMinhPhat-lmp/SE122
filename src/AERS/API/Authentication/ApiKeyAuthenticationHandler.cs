@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Application.Interfaces.Repositories;
+using Application.Interfaces.Observability;
 using Application.Interfaces.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -14,11 +15,15 @@ public sealed class ApiKeyAuthenticationHandler(
   UrlEncoder encoder,
   IApiKeyService apiKeyService,
   IUnitOfWork unitOfWork,
-  AuthFailureLogLimiter logLimiter) : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter)
+  AuthFailureLogLimiter logLimiter,
+  IAersMetrics metrics,
+  Application.Interfaces.Security.IAuthFailureThrottle authFailureThrottle,
+  Application.Logging.DependencyLogLimiter dependencyLogLimiter)
+  : AgentAuthenticationHandlerBase(options, logger, encoder, logLimiter, metrics, authFailureThrottle, dependencyLogLimiter)
 {
   public const string HeaderName = "X-Api-Key";
 
-  protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+  protected override async Task<AuthenticateResult> HandleCredentialAuthenticationAsync()
   {
     if (!Request.Headers.TryGetValue(HeaderName, out var header))
     {
@@ -34,13 +39,14 @@ public sealed class ApiKeyAuthenticationHandler(
     }
 
     // Credential values (raw or hashed) must never be written to logs.
-    var credential = await unitOfWork.AgentCredentialRepository.GetActiveByHashAsync(apiKeyService.Hash(rawKey), Context.RequestAborted);
-    if (credential is null)
+    var lookup = await unitOfWork.AgentCredentialRepository.LookupByHashAsync(apiKeyService.Hash(rawKey), Context.RequestAborted);
+    if (lookup.ActiveCredential is null)
     {
-      LogFailure(UnknownOrRevoked);
+      LogFailure(lookup.Revoked ? Revoked : UnknownOrRevoked);
       return AuthenticateResult.Fail("Invalid credential.");
     }
 
+    var credential = lookup.ActiveCredential;
     var identity = new ClaimsIdentity(
       new[]
       {
